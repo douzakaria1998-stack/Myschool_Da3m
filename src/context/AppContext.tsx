@@ -471,8 +471,18 @@ function mergeAttendanceSafely(remote: CenterData, local: CenterData): CenterDat
     let currentStudents = (targetGroup.students || []).filter((s) => !isStudentDeleted(s));
 
     // Check secondary group for any genuinely new students that don't exist in primary
+    // SAFETY GUARD: Never merge students if the two groups belong to different GGID series or different subjects!
     const secondaryGroup = secondary.groupData?.[gid];
-    if (secondaryGroup && Array.isArray(secondaryGroup.students)) {
+    const targetSeries = getSeriesPrefix(targetGroup.ggid);
+    const secondarySeries = getSeriesPrefix(secondaryGroup?.ggid);
+    const isSameGroupIdentity =
+      Boolean(secondaryGroup) &&
+      (!targetSeries || !secondarySeries || targetSeries === secondarySeries) &&
+      (!targetGroup.subject ||
+        !secondaryGroup?.subject ||
+        normalizeArabicName(targetGroup.subject) === normalizeArabicName(secondaryGroup.subject));
+
+    if (isSameGroupIdentity && secondaryGroup && Array.isArray(secondaryGroup.students)) {
       const existingBarcodes = new Set(
         currentStudents.map((s) => (s.barcode || '').trim().toUpperCase()).filter(Boolean)
       );
@@ -571,7 +581,9 @@ const autoRenewEndedGroups = (centerData: CenterData): { updated: CenterData; ch
   const workingGroupData = { ...groupData };
   let changed = false;
 
-  for (const [seriesPrefix, seriesGroups] of bySeries.entries()) {
+  const sortedSeriesEntries = Array.from(bySeries.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+
+  for (const [seriesPrefix, seriesGroups] of sortedSeriesEntries) {
     // Find the latest group in this series by start date
     const sorted = [...seriesGroups].sort((a, b) => {
       const da = (workingGroupData[a.id]?.sessionDates?.[0] || a.sessionDates?.[0] || '').trim();
@@ -1221,6 +1233,38 @@ const sanitizeData = (centerData: CenterData): { cleaned: CenterData; changed: b
   if (finalAcademicYear !== '2026/2027') {
     finalAcademicYear = '2026/2027';
     changed = true;
+  }
+
+  // Clean up cross-series collision students in BAC62 (from BAC40) and BAC63 (from BAC39) if they have no attendance or payments
+  const collisionPairs: [string, string][] = [
+    ['BAC62', 'BAC39'],
+    ['BAC63', 'BAC40']
+  ];
+  for (const [targetId, parentId] of collisionPairs) {
+    const targetSheet = newGroupData[targetId];
+    const parentSheet = newGroupData[parentId];
+    if (targetSheet && parentSheet && targetSheet.students.length > parentSheet.students.length + 10) {
+      const parentBarcodes = new Set(
+        (parentSheet.students || []).map((s) => (s.barcode || '').trim().toUpperCase()).filter(Boolean)
+      );
+      const parentNames = new Set(
+        (parentSheet.students || []).map((s) => normalizeArabicName(s.name || '')).filter(Boolean)
+      );
+      const cleanedStudents = targetSheet.students.filter((s) => {
+        if (isSummaryRow(s, targetId)) return true;
+        const bc = (s.barcode || '').trim().toUpperCase();
+        const nm = normalizeArabicName(s.name || '');
+        if ((bc && parentBarcodes.has(bc)) || (nm && parentNames.has(nm))) return true;
+        const hasActivity =
+          (s.attendance || []).some((a) => String(a || '').trim() !== '') ||
+          (s.payments || []).some((p) => Number(p) > 0);
+        return hasActivity;
+      });
+      if (cleanedStudents.length !== targetSheet.students.length) {
+        newGroupData[targetId] = { ...targetSheet, students: cleanedStudents };
+        changed = true;
+      }
+    }
   }
 
   // Ensure BAC13 and BEM07 stay stopped (autoRenew: false) unless explicitly enabled
