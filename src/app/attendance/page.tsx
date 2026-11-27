@@ -59,7 +59,7 @@ import {
   isGroupActive,
   isGroupEnded,
   isSummaryRow,
-  isStudentAttendedMoreThanOneSession,
+  isStudentCountedForTeacherPay,
   formatToYYYYMMDD,
   generateSessionDates,
   updateGroupScheduleDates,
@@ -195,7 +195,7 @@ export default function AttendancePage() {
     }
     const realStudents = (group.students || []).filter((s) => !isSummaryRow(s, group.groupId));
     const eligibleStudents = realStudents.filter((s) =>
-      isStudentAttendedMoreThanOneSession(s, group.groupId)
+      isStudentCountedForTeacherPay(s, group.groupId)
     );
     let totalTeacherPay = 0;
     let totalCollected = 0;

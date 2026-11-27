@@ -779,6 +779,34 @@ export function isStudentAttendedMoreThanOneSession(student: any, groupId?: stri
   return getAttendedSessionsCount(student) > 1;
 }
 
+/**
+ * Returns true if the student is exempt from paying (discount === '0' or custom fee <= 0).
+ */
+export function isExemptStudent(student: any): boolean {
+  if (!student) return true;
+  if (String(student.discount ?? '').trim() === '0') return true;
+  if (
+    student.discount === 'custom' &&
+    typeof student.customDiscountFee === 'number' &&
+    !isNaN(student.customDiscountFee) &&
+    student.customDiscountFee <= 0
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Checks if a student is counted in teacher payout & teacher vouchers:
+ * excludes summary rows, exempt students (0 DA), and rows with 0 teacherPay.
+ */
+export function isStudentCountedForTeacherPay(student: any, groupId?: string): boolean {
+  if (!student || !student.name || !String(student.name).trim()) return false;
+  if (isSummaryRow(student, groupId)) return false;
+  if (isExemptStudent(student)) return false;
+  return (student.teacherPay || 0) > 0;
+}
+
 export function getGroupStatus(
   group: GroupMeta,
   groupSheet?: GroupSheet,
@@ -1166,12 +1194,12 @@ export function getStudentSessionInfo(
 
   const totalReceived = Array.isArray(payments)
     ? payments.reduce<number>((sum, p) => {
-        const val = typeof p === 'number' ? p : parseFloat(String(p));
-        return sum + (isNaN(val) ? 0 : val);
-      }, 0)
+      const val = typeof p === 'number' ? p : parseFloat(String(p));
+      return sum + (isNaN(val) ? 0 : val);
+    }, 0)
     : typeof payments === 'number'
-    ? payments
-    : 0;
+      ? payments
+      : 0;
 
   // RULE 1: If student attended only 1 session and did not pay:
   // ONLY apply when the group has ended all sessions!

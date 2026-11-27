@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { useApp } from '../../context/AppContext';
 import TeacherPaymentModal from '../../components/TeacherPaymentModal';
-import { isSummaryRow, isStudentAttendedMoreThanOneSession } from '../../utils/sessionUtils';
+import { isSummaryRow, isStudentCountedForTeacherPay } from '../../utils/sessionUtils';
 import {
   GraduationCap,
   Search,
@@ -45,7 +45,7 @@ export default function TeachersPage() {
       if (gSheet && gSheet.students) {
         const realStudents = gSheet.students.filter((s) => !isSummaryRow(s, g.id));
         const eligibleStudents = realStudents.filter((s) =>
-          isStudentAttendedMoreThanOneSession(s, g.id)
+          isStudentCountedForTeacherPay(s, g.id)
         );
         totalStudents += eligibleStudents.length;
         realStudents.forEach((s) => {

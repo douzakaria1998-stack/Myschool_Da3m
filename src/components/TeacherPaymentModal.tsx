@@ -7,8 +7,7 @@ import { sanitizePrintTitle, getArabicMonthYear } from '../utils/printTitleUtils
 import { saveReceiptPdfToServer } from '../utils/receiptSaveUtils';
 import {
   isSummaryRow,
-  isStudentAttendedMoreThanOneSession,
-  getAttendedSessionsCount,
+  isStudentCountedForTeacherPay,
   getGroupCycleTotalSessions,
   formatToYYYYMMDD
 } from '../utils/sessionUtils';
@@ -108,7 +107,7 @@ export default function TeacherPaymentModal({ teacher, stats, onClose, specificG
         const gSheet = data.groupData[gId] || (g.students ? g : undefined);
         if (gSheet && gSheet.students) {
           const eligibleStudents = gSheet.students.filter((s: any) =>
-            isStudentAttendedMoreThanOneSession(s, gId)
+            isStudentCountedForTeacherPay(s, gId)
           );
           groupStudents = eligibleStudents.length;
           gSheet.students.forEach((s: any) => {
@@ -133,21 +132,18 @@ export default function TeacherPaymentModal({ teacher, stats, onClose, specificG
       const gSheet = data.groupData[gId] || (g.students ? g : undefined);
       if (gSheet && gSheet.students) {
         totalEligibleVoucherStudents += gSheet.students.filter((s: any) =>
-          isStudentAttendedMoreThanOneSession(s, gId)
+          isStudentCountedForTeacherPay(s, gId)
         ).length;
       }
     });
-    if (totalEligibleVoucherStudents === 0 && stats.totalStudents > 0) {
-      totalEligibleVoucherStudents = stats.totalStudents;
-    }
 
-    // Helper to test if a status counts as attended
+    // Helper to test if a status counts as attended for teacher payout (strictly 'P' / 'ح')
     const isAttendedSession = (status: any) => {
       const clean = String(status || '').trim().toUpperCase();
-      return clean === 'P' || clean === 'C' || clean === 'ح' || clean === 'M' || clean === 'م';
+      return clean === 'P' || clean === 'ح';
     };
 
-    // Build Session Attendance Breakdown Table (Count only attended students, exclude absent)
+    // Build Session Attendance Breakdown Table (Count only paying attended students, exclude absent & exempt)
     let sessionAttendanceHtml = '';
     if (stats.groups.length === 1) {
       const g: any = stats.groups[0];
@@ -169,7 +165,7 @@ export default function TeacherPaymentModal({ teacher, stats, onClose, specificG
         const attendedStudents = realStudents.filter((s: any) => {
           const isAtt = isAttendedSession(s.attendance?.[sIdx]);
           if (!isAtt) return false;
-          return isStudentAttendedMoreThanOneSession(s, gId) || (s.teacherPay || 0) > 0;
+          return isStudentCountedForTeacherPay(s, gId);
         });
 
         sessionHeaders.push(`
@@ -218,13 +214,13 @@ export default function TeacherPaymentModal({ teacher, stats, onClose, specificG
           const attended = realStudents.filter((s: any) => {
             const isAtt = isAttendedSession(s.attendance?.[sIdx]);
             if (!isAtt) return false;
-            return isStudentAttendedMoreThanOneSession(s, gId) || (s.teacherPay || 0) > 0;
+            return isStudentCountedForTeacherPay(s, gId);
           });
           counts.push(attended.length);
         }
 
         const eligibleStudentsCount = realStudents.filter((s: any) =>
-          isStudentAttendedMoreThanOneSession(s, gId)
+          isStudentCountedForTeacherPay(s, gId)
         ).length;
 
         return {
@@ -1000,9 +996,9 @@ export default function TeacherPaymentModal({ teacher, stats, onClose, specificG
                     const sessionCounts = Array.from({ length: sessionCount }).map((_, sIdx) => {
                       return realStudents.filter((s: any) => {
                         const att = String(s.attendance?.[sIdx] || '').trim().toUpperCase();
-                        const isAtt = att === 'P' || att === 'C' || att === 'ح' || att === 'M' || att === 'م';
+                        const isAtt = att === 'P' || att === 'ح';
                         if (!isAtt) return false;
-                        return isStudentAttendedMoreThanOneSession(s, gId) || (s.teacherPay || 0) > 0;
+                        return isStudentCountedForTeacherPay(s, gId);
                       }).length;
                     });
 
