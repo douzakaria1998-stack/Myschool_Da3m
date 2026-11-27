@@ -2207,6 +2207,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       sessionCount?: number;
       isVip?: boolean;
       groupId?: string;
+      status?: 'active' | 'inactive';
+      sessionDates?: string[];
+      students?: StudentRecord[];
     }
   ): StudentRecord => {
     return calcStudentFinancesPure(student, groupType, pricingTiers, groupFinances);
@@ -4137,7 +4140,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const next: GroupMeta = {
           ...g,
           ...groupMetaFields,
-          sessionCount: newSessionCount
+          sessionCount: newSessionCount,
+          sessionDates: newSessionDates
         };
         if ('status' in fields) {
           next.status = fields.status;
@@ -4436,7 +4440,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return calculateStudentFinances(
         { ...s, attendance: nextAtt, payments: nextPay },
         group.type,
-        data.pricingTiers
+        data.pricingTiers,
+        { ...group, sessionDates: dates, sessionCount: dates.length }
       );
     });
 
@@ -4448,7 +4453,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
 
     const updatedGroupsMeta = data.groups.map((g) =>
-      g.id === groupId ? { ...g, sessionCount: dates.length } : g
+      g.id === groupId ? { ...g, sessionCount: dates.length, sessionDates: dates } : g
     );
 
     persistData({
@@ -4459,6 +4464,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         [groupId]: updatedGroup
       }
     });
+
+    // Multi-Device Real-Time Sync: keep relational groups table and other connected clients in sync
+    try {
+      fetch('/api/groups/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          eventType: 'UPDATE',
+          groupId,
+          group: updatedGroupsMeta.find((g) => g.id.trim().toUpperCase() === groupId.trim().toUpperCase()),
+          groupSheet: updatedGroup,
+          originClientId: clientIdRef.current
+        })
+      }).catch((e) => console.warn('Failed to broadcast sessionDates UPDATE:', e));
+    } catch {}
   };
 
   // Dynamically change the number of sessions for a group

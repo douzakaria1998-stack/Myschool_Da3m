@@ -83,7 +83,8 @@ export function getDayOfWeekFromArabic(dayName: string): number {
   const norm = normalizeArabicText(dayName);
   if (!norm) return -1;
   // 0: Sunday, 1: Monday, 2: Tuesday, 3: Wednesday, 4: Thursday, 5: Friday, 6: Saturday
-  const days = ['الاحد', 'الاثنين', 'الثلاثاء', 'الاربعاء', 'الخميس', 'الجمعة', 'السبت'];
+  // Note: normalizeArabicText converts 'ة' -> 'ه', so 'الجمعة' becomes 'الجمعه'
+  const days = ['الاحد', 'الاثنين', 'الثلاثاء', 'الاربعاء', 'الخميس', 'الجمعه', 'السبت'];
   for (let i = 0; i < days.length; i++) {
     if (norm.includes(days[i]) || days[i].includes(norm)) {
       return i;
@@ -379,9 +380,10 @@ export function updateGroupScheduleDates(params: {
     return result;
   }
 
-  // If no sessions have been completed yet (brand new group), generate from upcoming date
+  // If no sessions have been completed yet (brand new group), generate from upcoming date (allowing today if today is study day)
   if (startIndex === 0) {
-    return generateSessionDates(newDay1, totalSessions, undefined, newDay2);
+    const startToday = formatToYYYYMMDD(getUpcomingSessionDate(newDay1, new Date(), true));
+    return generateSessionDates(newDay1, totalSessions, startToday, newDay2);
   }
 
   // Preserved sessions (0 .. startIndex - 1)
