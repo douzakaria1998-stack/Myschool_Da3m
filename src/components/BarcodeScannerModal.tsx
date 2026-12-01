@@ -1963,7 +1963,10 @@ export default function BarcodeScannerModal({ initialGroupId, onClose, isScreen 
       totalFee,
       totalPaid,
       balance,
-      isCover: false
+      isCover: false,
+      sessionNumber: sessionIdx + 1,
+      totalSessions: targetGroup?.sessionDates?.length || targetGroup?.sessionCount || 4,
+      sessionDate: targetGroup?.sessionDates?.[sessionIdx] ? formatToYYYYMMDD(targetGroup.sessionDates[sessionIdx]) : undefined
     };
 
     if (printNow) {
@@ -2116,6 +2119,10 @@ export default function BarcodeScannerModal({ initialGroupId, onClose, isScreen 
 
     const targetGroup = data.groupData[groupId];
     const sessionCount = targetGroup?.sessionDates?.length || targetGroup?.sessionCount || 4;
+    const paySessionIdx = targetGroup ? getDefaultSessionIndex(targetGroup, new Date()) : 0;
+    const paySessionDate = targetGroup?.sessionDates?.[paySessionIdx]
+      ? formatToYYYYMMDD(targetGroup.sessionDates[paySessionIdx])
+      : undefined;
     const currentPayments = Array.isArray(student.payments) ? [...student.payments] : Array(sessionCount).fill('');
     currentPayments[0] = (parseFloat(String(currentPayments[0] || 0)) || 0) + amountNum;
     updateStudentFullFinances(groupId, student.rowId, currentPayments, student.discount);
@@ -2146,7 +2153,10 @@ export default function BarcodeScannerModal({ initialGroupId, onClose, isScreen 
       totalFee,
       totalPaid,
       balance,
-      isCover: false
+      isCover: false,
+      sessionNumber: paySessionIdx + 1,
+      totalSessions: sessionCount,
+      sessionDate: paySessionDate
     };
 
     if (printImmediately) {
@@ -2167,7 +2177,7 @@ export default function BarcodeScannerModal({ initialGroupId, onClose, isScreen 
         balance,
         date: dateStr,
         time: timeStr,
-        sessionIndex: 0,
+        sessionIndex: paySessionIdx,
         isCover: false
       });
     }
@@ -5600,25 +5610,32 @@ export default function BarcodeScannerModal({ initialGroupId, onClose, isScreen 
                   <button
                     onClick={() => {
                       printBatchThermalReceipts(
-                        printQueue.map((q) => ({
-                          receiptNo: q.receiptNo,
-                          centerName: data.centerName,
-                          cycle: data.cycle,
-                          academicYear: data.academicYear,
-                          date: q.date,
-                          time: q.time,
-                          studentName: q.studentName,
-                          studentPhone: q.studentPhone,
-                          groupId: q.groupId,
-                          subject: q.subject,
-                          teacherName: q.teacherName,
-                          amount: q.amount,
-                          totalFee: q.totalFee,
-                          totalPaid: q.totalPaid,
-                          balance: q.balance,
-                          isCover: q.isCover,
-                          originalGroup: q.originalGroup
-                        }))
+                        printQueue.map((q) => {
+                          const gSheet = data.groupData[q.groupId];
+                          const sIdx = typeof q.sessionIndex === 'number' ? q.sessionIndex : 0;
+                          return {
+                            receiptNo: q.receiptNo,
+                            centerName: data.centerName,
+                            cycle: data.cycle,
+                            academicYear: data.academicYear,
+                            date: q.date,
+                            time: q.time,
+                            studentName: q.studentName,
+                            studentPhone: q.studentPhone,
+                            groupId: q.groupId,
+                            subject: q.subject,
+                            teacherName: q.teacherName,
+                            amount: q.amount,
+                            totalFee: q.totalFee,
+                            totalPaid: q.totalPaid,
+                            balance: q.balance,
+                            isCover: q.isCover,
+                            originalGroup: q.originalGroup,
+                            sessionNumber: sIdx + 1,
+                            totalSessions: gSheet?.sessionDates?.length || gSheet?.sessionCount || 4,
+                            sessionDate: gSheet?.sessionDates?.[sIdx] ? formatToYYYYMMDD(gSheet.sessionDates[sIdx]) : undefined
+                          };
+                        })
                       );
                     }}
                     className="m3-btn m3-btn-primary"
@@ -5663,6 +5680,8 @@ export default function BarcodeScannerModal({ initialGroupId, onClose, isScreen 
                         </span>
                         <button
                           onClick={() => {
+                            const gSheet = data.groupData[item.groupId];
+                            const sIdx = typeof item.sessionIndex === 'number' ? item.sessionIndex : 0;
                             printSingleThermalReceipt({
                               receiptNo: item.receiptNo,
                               centerName: data.centerName,
@@ -5680,7 +5699,10 @@ export default function BarcodeScannerModal({ initialGroupId, onClose, isScreen 
                               totalPaid: item.totalPaid,
                               balance: item.balance,
                               isCover: item.isCover,
-                              originalGroup: item.originalGroup
+                              originalGroup: item.originalGroup,
+                              sessionNumber: sIdx + 1,
+                              totalSessions: gSheet?.sessionDates?.length || gSheet?.sessionCount || 4,
+                              sessionDate: gSheet?.sessionDates?.[sIdx] ? formatToYYYYMMDD(gSheet.sessionDates[sIdx]) : undefined
                             });
                             removeFromPrintQueue(item.id);
                           }}

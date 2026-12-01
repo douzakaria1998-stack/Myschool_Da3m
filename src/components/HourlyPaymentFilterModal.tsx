@@ -21,7 +21,7 @@ import {
   Maximize2,
   Minimize2
 } from 'lucide-react';
-import { formatToYYYYMMDD } from '../utils/sessionUtils';
+import { formatToYYYYMMDD, getDefaultSessionIndex } from '../utils/sessionUtils';
 import {
   collectTodayAndHourlyPayments,
   PaymentRecordItem,
@@ -151,6 +151,19 @@ export default function HourlyPaymentFilterModal({ isOpen, onClose, initialGroup
   const handlePrintReceipt = (item: PaymentRecordItem) => {
     const group = data.groupData[item.groupId];
     const receiptNo = `REC-${item.groupId}-${(item.studentRowId || 1).toString().padStart(3, '0')}`;
+    const matchedDateIdx = (group?.sessionDates || []).findIndex(
+      (d) => formatToYYYYMMDD(d) === formatToYYYYMMDD(item.dateStr)
+    );
+    const sIdx =
+      matchedDateIdx !== -1
+        ? matchedDateIdx
+        : typeof item.sessionIndex === 'number' && item.sessionIndex >= 0
+          ? item.sessionIndex
+          : group
+            ? getDefaultSessionIndex(group, new Date())
+            : 0;
+    const totalSessions = group?.sessionDates?.length || group?.sessionCount || 4;
+    const sessionDate = group?.sessionDates?.[sIdx] ? formatToYYYYMMDD(group.sessionDates[sIdx]) : undefined;
     printSingleThermalReceipt({
       receiptNo,
       centerName: data.centerName || 'مؤسسة دعم',
@@ -166,7 +179,10 @@ export default function HourlyPaymentFilterModal({ isOpen, onClose, initialGroup
       amount: item.amount,
       totalFee: item.totalFee || 0,
       totalPaid: item.totalReceived || item.amount,
-      balance: item.remainingDebt || 0
+      balance: item.remainingDebt || 0,
+      sessionNumber: sIdx + 1,
+      totalSessions,
+      sessionDate
     });
   };
 

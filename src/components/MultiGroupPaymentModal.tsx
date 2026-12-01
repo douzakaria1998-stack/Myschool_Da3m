@@ -20,7 +20,7 @@ import {
   UserCheck
 } from 'lucide-react';
 import { normalizeArabicName, getBarcodeCandidates } from '../utils/barcodeUtils';
-import { isSummaryRow, isVipGroupId, normalizeSubjectName } from '../utils/sessionUtils';
+import { isSummaryRow, isVipGroupId, normalizeSubjectName, getDefaultSessionIndex, formatToYYYYMMDD } from '../utils/sessionUtils';
 import { playSuccessChime } from '../utils/soundUtils';
 import { sanitizePrintTitle } from '../utils/printTitleUtils';
 import { normalizeScannedBarcode } from '../utils/barcodeUtils';
@@ -670,6 +670,10 @@ export default function MultiGroupPaymentModal({
             ${recordsToPrint
               .map((rec) => {
                 const g = data.groups.find((grp) => grp.id === rec.groupId);
+                const gSheet = data.groupData[rec.groupId];
+                const sIdx = gSheet ? getDefaultSessionIndex(gSheet, new Date()) : 0;
+                const sTotal = gSheet?.sessionDates?.length || gSheet?.sessionCount || 4;
+                const sDate = gSheet?.sessionDates?.[sIdx] ? formatToYYYYMMDD(gSheet.sessionDates[sIdx]) : '';
                 const amountStr = rec.paidNow > 0
                   ? `+ ${rec.paidNow.toLocaleString()} دج (الآن)`
                   : `${rec.totalReceived.toLocaleString()} دج`;
@@ -681,6 +685,10 @@ export default function MultiGroupPaymentModal({
                   </div>
                   <div class="flex-row" style="color: #333; font-size: 9px;">
                     <span>الأستاذ: ${g?.teacherName || ''}</span>
+                    <span>الحصة ${sIdx + 1} من ${sTotal}${sDate ? ` (${sDate})` : ''}</span>
+                  </div>
+                  <div class="flex-row" style="color: #333; font-size: 9px;">
+                    <span>الوضعية:</span>
                     <span>${rec.debt > 0 ? `متبقي دين: ${rec.debt.toLocaleString()} دج` : 'مسدد بالكامل ✓'}</span>
                   </div>
                 </div>
@@ -767,6 +775,7 @@ export default function MultiGroupPaymentModal({
                   <th>الفوج</th>
                   <th>المادة</th>
                   <th>الأستاذ</th>
+                  <th>الحصة</th>
                   <th>المبلغ المستحق</th>
                   <th>${grandTotalPaidNow > 0 ? 'المسدد الآن' : 'المبلغ المسدد'}</th>
                   <th>الوضعية</th>
@@ -776,12 +785,17 @@ export default function MultiGroupPaymentModal({
                 ${recordsToPrint
                   .map((rec) => {
                     const g = data.groups.find((grp) => grp.id === rec.groupId);
+                    const gSheet = data.groupData[rec.groupId];
+                    const sIdx = gSheet ? getDefaultSessionIndex(gSheet, new Date()) : 0;
+                    const sTotal = gSheet?.sessionDates?.length || gSheet?.sessionCount || 4;
+                    const sDate = gSheet?.sessionDates?.[sIdx] ? formatToYYYYMMDD(gSheet.sessionDates[sIdx]) : '';
                     const amountDisplay = rec.paidNow > 0 ? rec.paidNow : rec.totalReceived;
                     return `
                     <tr>
                       <td style="font-weight: bold; text-align: center;">${rec.groupId}</td>
                       <td>${g?.subject || ''}</td>
                       <td>${g?.teacherName || ''}</td>
+                      <td style="text-align: center;">الحصة ${sIdx + 1} من ${sTotal}${sDate ? `<br/><small style="color:#64748b;">${sDate}</small>` : ''}</td>
                       <td style="text-align: center;">${rec.fee.toLocaleString()} دج</td>
                       <td style="text-align: center; font-weight: bold; color: #0284c7;">${amountDisplay.toLocaleString()} دج</td>
                       <td style="text-align: center; color: ${rec.debt > 0 ? '#b91c1c' : '#15803d'};">

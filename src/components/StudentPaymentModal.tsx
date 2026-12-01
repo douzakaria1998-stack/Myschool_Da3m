@@ -4,7 +4,7 @@ import React, { useState, useMemo } from 'react';
 import { StudentRecord, DiscountType, DiscountDuration } from '../types';
 import { useApp, calcStudentFinancesPure } from '../context/AppContext';
 import { X, Check, Printer, AlertCircle, Receipt, Trash2, RotateCcw, AlertTriangle } from 'lucide-react';
-import { formatToYYYYMMDD } from '../utils/sessionUtils';
+import { formatToYYYYMMDD, isSessionDateToday, getDefaultSessionIndex } from '../utils/sessionUtils';
 import { sanitizePrintTitle } from '../utils/printTitleUtils';
 import { saveReceiptPdfToServer } from '../utils/receiptSaveUtils';
 
@@ -92,10 +92,50 @@ export default function StudentPaymentModal({ groupId, student, onClose }: Props
     onClose();
   };
 
+  // Resolve the session number & date that the student paid on
+  const resolvePaidSessionInfo = () => {
+    const sessionDates = group?.sessionDates || [];
+    const totalSessions = sessionDates.length || group?.sessionCount || payments.length || 4;
+    let sessionIdx = 0;
+
+    // Priority 1: Today matches one of the group's scheduled session dates
+    const todayIdx = sessionDates.findIndex((d) => isSessionDateToday(d));
+    if (todayIdx !== -1) {
+      sessionIdx = todayIdx;
+    } else {
+      // Priority 2: User explicitly entered/edited a payment in a specific slot
+      const origPayments = student.payments || [];
+      let modifiedIdx = -1;
+      for (let i = payments.length - 1; i >= 0; i--) {
+        const curNum = Number(payments[i]) || 0;
+        const origNum = Number(origPayments[i]) || 0;
+        if (curNum > 0 && curNum !== origNum) {
+          modifiedIdx = i;
+          break;
+        }
+      }
+      if (modifiedIdx !== -1) {
+        sessionIdx = modifiedIdx;
+      } else if (group) {
+        // Priority 3: Group's current/latest active session
+        sessionIdx = getDefaultSessionIndex(group, new Date());
+      }
+    }
+
+    const rawDate = sessionDates[sessionIdx];
+    const sessionDate = rawDate ? formatToYYYYMMDD(rawDate) : '';
+    return {
+      sessionNumber: sessionIdx + 1,
+      totalSessions,
+      sessionDate
+    };
+  };
+
   // Printable A4 receipt trigger
   const handlePrintReceipt = () => {
     // Auto-save changes first
-    updateStudentFullFinances(groupId, student.rowId, payments, discount);
+    updateStudentFullFinances(groupId, student.rowId, payments, discount, customDiscountFee, discountDuration);
+    const { sessionNumber, totalSessions, sessionDate } = resolvePaidSessionInfo();
 
     const studentId = student.barcode || (student.rowId ? `STU-${student.rowId}` : '');
     const receiptTitle =
@@ -157,6 +197,7 @@ export default function StudentPaymentModal({ groupId, student, onClose }: Props
             <p><strong>اسم التلميذ:</strong> ${student.name}</p>
             <p><strong>رقم الهاتف:</strong> ${student.phone || 'غير مسجل'}</p>
             <p><strong>الفوج:</strong> ${group?.groupId} - ${group?.subject} (الأستاذ: ${group?.teacherName})</p>
+            <p><strong>الحصة:</strong> الحصة ${sessionNumber} من ${totalSessions}${sessionDate ? ` (${sessionDate})` : ''}</p>
             <p><strong>تاريخ الوصل:</strong> ${new Date().toLocaleDateString('ar-DZ')}</p>
           </div>
           <table>
@@ -214,7 +255,8 @@ export default function StudentPaymentModal({ groupId, student, onClose }: Props
   // Printable 80mm Thermal Receipt trigger
   const handlePrintThermalReceipt = () => {
     // Auto-save changes first
-    updateStudentFullFinances(groupId, student.rowId, payments, discount);
+    updateStudentFullFinances(groupId, student.rowId, payments, discount, customDiscountFee, discountDuration);
+    const { sessionNumber, totalSessions, sessionDate } = resolvePaidSessionInfo();
 
     const studentId = student.barcode || (student.rowId ? `STU-${student.rowId}` : '');
     const receiptTitle =
@@ -298,6 +340,10 @@ export default function StudentPaymentModal({ groupId, student, onClose }: Props
             <span>المادة: <strong>${group?.subject}</strong></span>
           </div>
           <div>الأستاذ: <strong>${group?.teacherName}</strong></div>
+          <div class="flex-row">
+            <span>الحصة: <strong>الحصة ${sessionNumber} من ${totalSessions}</strong></span>
+            ${sessionDate ? `<span style="font-size: 11px;">(${sessionDate})</span>` : ''}
+          </div>
           <div class="divider"></div>
           <div class="flex-row">
             <span>التلميذ:</span>

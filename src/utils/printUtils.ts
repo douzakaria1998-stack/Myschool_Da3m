@@ -20,6 +20,9 @@ export interface ThermalReceiptData {
   balance: number;
   isCover?: boolean;
   originalGroup?: string;
+  sessionNumber?: number;
+  totalSessions?: number;
+  sessionDate?: string;
 }
 
 export function generateReceiptHtml(receipt: ThermalReceiptData): string {
@@ -42,6 +45,7 @@ export function generateReceiptHtml(receipt: ThermalReceiptData): string {
         <span>المادة: <strong>${receipt.subject}</strong></span>
       </div>
       <div>الأستاذ: <strong>${receipt.teacherName || '—'}</strong></div>
+      ${receipt.sessionNumber ? `<div class="flex-row"><span>الحصة: <strong>الحصة ${receipt.sessionNumber}${receipt.totalSessions ? ` من ${receipt.totalSessions}` : ''}</strong></span>${receipt.sessionDate ? `<span style="font-size: 11px;">(${receipt.sessionDate})</span>` : ''}</div>` : ''}
       ${receipt.isCover ? `<div style="color: #b45309; font-weight: bold; font-size: 11px; margin-top: 2px;">★ حصة تعويض (الفوج الأصلي: ${receipt.originalGroup || '—'})</div>` : ''}
       <div class="divider"></div>
       <div class="flex-row">
