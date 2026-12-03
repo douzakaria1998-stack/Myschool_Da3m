@@ -1015,9 +1015,19 @@ export default function BarcodeScannerModal({ initialGroupId, onClose, isScreen 
 
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
-      if (showEndSessionConfirm || showQueueModal || showAddCoverGroupModal || groupToRemove) {
-        if (e.key === 'Escape' && groupToRemove) {
-          setGroupToRemove(null);
+      if (
+        showEndSessionConfirm ||
+        showQueueModal ||
+        showAddCoverGroupModal ||
+        groupToRemove ||
+        multiPaymentModalConfig?.isOpen
+      ) {
+        if (e.key === 'Escape') {
+          if (multiPaymentModalConfig?.isOpen) {
+            setMultiPaymentModalConfig(null);
+          } else if (groupToRemove) {
+            setGroupToRemove(null);
+          }
         }
         return;
       }
@@ -1174,6 +1184,8 @@ export default function BarcodeScannerModal({ initialGroupId, onClose, isScreen 
     showEndSessionConfirm,
     showQueueModal,
     showAddCoverGroupModal,
+    groupToRemove,
+    multiPaymentModalConfig?.isOpen,
     activeGroups,
     data.groupData,
     data.groups,

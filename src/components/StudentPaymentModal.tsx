@@ -7,6 +7,7 @@ import { X, Check, Printer, AlertCircle, Receipt, Trash2, RotateCcw, AlertTriang
 import { formatToYYYYMMDD, isSessionDateToday, getDefaultSessionIndex } from '../utils/sessionUtils';
 import { sanitizePrintTitle } from '../utils/printTitleUtils';
 import { saveReceiptPdfToServer } from '../utils/receiptSaveUtils';
+import { printHtmlSafely } from '../utils/printUtils';
 
 interface Props {
   groupId: string;
@@ -142,27 +143,6 @@ export default function StudentPaymentModal({ groupId, student, onClose }: Props
       sanitizePrintTitle(`${student.name} - ${studentId || 'وصل دفع'}`) ||
       `وصل دفع - ${student.name}`;
 
-    const originalParentTitle = typeof document !== 'undefined' ? document.title : '';
-    if (typeof document !== 'undefined') {
-      document.title = receiptTitle;
-    }
-    const restoreParentTitle = () => {
-      if (typeof document !== 'undefined' && originalParentTitle) {
-        document.title = originalParentTitle;
-      }
-      if (typeof window !== 'undefined') {
-        window.removeEventListener('afterprint', restoreParentTitle);
-      }
-    };
-    if (typeof window !== 'undefined') {
-      window.addEventListener('afterprint', restoreParentTitle, { once: true });
-      setTimeout(restoreParentTitle, 5000);
-    }
-
-    const printWindow = window.open('', '', 'width=600,height=700');
-    if (!printWindow) return;
-    printWindow.document.title = receiptTitle;
-
     const totalPaid = livePreview.totalReceived;
     const balance = livePreview.debt;
     const receiptNo = `${group?.groupId || 'REC'}-${(student.rowId || 1).toString().padStart(3, '0')}`;
@@ -239,17 +219,7 @@ export default function StudentPaymentModal({ groupId, student, onClose }: Props
       folderDate: new Date().toISOString().slice(0, 10),
     });
 
-    printWindow.document.write(`
-      ${a4DocHtml}
-      <script>
-        window.onload = () => {
-          document.title = ${JSON.stringify(receiptTitle)};
-          window.print();
-          window.close();
-        };
-      </script>
-    `);
-    printWindow.document.close();
+    printHtmlSafely(a4DocHtml, receiptTitle);
   };
 
   // Printable 80mm Thermal Receipt trigger
@@ -262,27 +232,6 @@ export default function StudentPaymentModal({ groupId, student, onClose }: Props
     const receiptTitle =
       sanitizePrintTitle(`${student.name} - ${studentId || 'وصل حراري'}`) ||
       `وصل حراري - ${student.name}`;
-
-    const originalParentTitle = typeof document !== 'undefined' ? document.title : '';
-    if (typeof document !== 'undefined') {
-      document.title = receiptTitle;
-    }
-    const restoreParentTitle = () => {
-      if (typeof document !== 'undefined' && originalParentTitle) {
-        document.title = originalParentTitle;
-      }
-      if (typeof window !== 'undefined') {
-        window.removeEventListener('afterprint', restoreParentTitle);
-      }
-    };
-    if (typeof window !== 'undefined') {
-      window.addEventListener('afterprint', restoreParentTitle, { once: true });
-      setTimeout(restoreParentTitle, 5000);
-    }
-
-    const printWindow = window.open('', '_blank', 'width=400,height=550');
-    if (!printWindow) return;
-    printWindow.document.title = receiptTitle;
 
     const totalPaid = livePreview.totalReceived;
     const balance = livePreview.debt;
@@ -381,17 +330,7 @@ export default function StudentPaymentModal({ groupId, student, onClose }: Props
       folderDate: new Date().toISOString().slice(0, 10),
     });
 
-    printWindow.document.write(`
-      ${thermalDocHtml}
-      <script>
-        window.onload = function() {
-          document.title = ${JSON.stringify(receiptTitle)};
-          window.print();
-          setTimeout(function() { window.close(); }, 500);
-        };
-      </script>
-    `);
-    printWindow.document.close();
+    printHtmlSafely(thermalDocHtml, receiptTitle);
   };
 
   const currentTotalPaid = livePreview.totalReceived;

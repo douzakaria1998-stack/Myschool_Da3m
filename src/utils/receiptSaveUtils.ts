@@ -15,11 +15,17 @@ export interface ReceiptSaveEventDetail {
   success: boolean;
 }
 
+function isLocalDesktopHost(): boolean {
+  if (typeof window === 'undefined') return false;
+  const host = window.location.hostname;
+  return host === 'localhost' || host === '127.0.0.1' || host === '::1';
+}
+
 /**
  * Sends a single receipt HTML to the server to be converted and saved as a PDF
  */
 export async function saveReceiptPdfToServer(payload: ReceiptSavePayload): Promise<boolean> {
-  if (typeof window === 'undefined') return false;
+  if (typeof window === 'undefined' || !isLocalDesktopHost()) return false;
 
   try {
     const res = await fetch('/api/receipts/save', {
@@ -54,7 +60,7 @@ export async function saveReceiptPdfToServer(payload: ReceiptSavePayload): Promi
  * Sends multiple receipts to the server to be saved as individual PDFs
  */
 export async function saveBatchReceiptsPdfToServer(receipts: ReceiptSavePayload[]): Promise<boolean> {
-  if (typeof window === 'undefined' || receipts.length === 0) return false;
+  if (typeof window === 'undefined' || receipts.length === 0 || !isLocalDesktopHost()) return false;
 
   try {
     const res = await fetch('/api/receipts/save', {

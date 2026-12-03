@@ -25,6 +25,7 @@ import { playSuccessChime } from '../utils/soundUtils';
 import { sanitizePrintTitle } from '../utils/printTitleUtils';
 import { normalizeScannedBarcode } from '../utils/barcodeUtils';
 import { saveReceiptPdfToServer } from '../utils/receiptSaveUtils';
+import { printHtmlSafely } from '../utils/printUtils';
 import { DiscountType, DiscountDuration } from '../types';
 import DiscountEditorControl, { formatDiscountLabel } from './DiscountEditorControl';
 
@@ -492,50 +493,61 @@ export default function MultiGroupPaymentModal({
 
     setIsSaving(true);
 
-    const paymentsToApply = payingItems.map((item) => ({
-      groupId: item.groupId,
-      paymentAmount: Number(item.payingNow) || 0
-    }));
+    try {
+      const paymentsToApply = payingItems.map((item) => ({
+        groupId: item.groupId,
+        paymentAmount: Number(item.payingNow) || 0
+      }));
 
-    const results = recordMultiGroupPayment(
-      {
-        name: selectedStudent.name,
-        barcode: selectedStudent.barcode,
-        phone: selectedStudent.phone
-      },
-      paymentsToApply
-    );
-
-    playSuccessChime();
-
-    if (onPaymentSuccess && selectedStudent) {
-      onPaymentSuccess(
-        selectedStudent.name,
-        payingItems.map((item) => item.groupId)
+      const results = recordMultiGroupPayment(
+        {
+          name: selectedStudent.name,
+          barcode: selectedStudent.barcode,
+          phone: selectedStudent.phone
+        },
+        paymentsToApply
       );
-    }
 
-    if (shouldPrint) {
-      // Also include any selected items that had 0 payingNow (already paid) in the receipt
-      const nonPayingSelected = selectedItems
-        .filter((i) => !(Number(i.payingNow) > 0))
-        .map((item) => ({
-          groupId: item.groupId,
-          rowId: 0,
-          fee: item.totalFee,
-          paidNow: 0,
-          totalReceived: item.totalReceived,
-          debt: item.currentDebt
-        }));
+      playSuccessChime();
 
-      handlePrintReceipt([...results, ...nonPayingSelected]);
-      setTimeout(() => {
+      if (onPaymentSuccess && selectedStudent) {
+        onPaymentSuccess(
+          selectedStudent.name,
+          payingItems.map((item) => item.groupId)
+        );
+      }
+
+      if (shouldPrint) {
+        // Also include any selected items that had 0 payingNow (already paid) in the receipt
+        const nonPayingSelected = selectedItems
+          .filter((i) => !(Number(i.payingNow) > 0))
+          .map((item) => ({
+            groupId: item.groupId,
+            rowId: 0,
+            fee: item.totalFee,
+            paidNow: 0,
+            totalReceived: item.totalReceived,
+            debt: item.currentDebt
+          }));
+
+        // Build receipt HTML before closing so React unmounts the modal cleanly BEFORE print dialog opens
+        const receiptPayload = buildCombinedReceiptDocument([...results, ...nonPayingSelected]);
         setIsSaving(false);
         onClose();
-      }, 300);
-    } else {
+        if (receiptPayload) {
+          requestAnimationFrame(() => {
+            setTimeout(() => {
+              printHtmlSafely(receiptPayload.html, receiptPayload.title);
+            }, 40);
+          });
+        }
+      } else {
+        setIsSaving(false);
+        onClose();
+      }
+    } catch (err) {
+      console.error('Error recording multi-group payment:', err);
       setIsSaving(false);
-      onClose();
     }
   };
 
@@ -560,40 +572,22 @@ export default function MultiGroupPaymentModal({
       debt: Math.max(0, item.currentDebt - (Number(item.payingNow) || 0))
     }));
 
-    handlePrintReceipt(receiptRecords);
+    const receiptPayload = buildCombinedReceiptDocument(receiptRecords);
+    if (receiptPayload) {
+      printHtmlSafely(receiptPayload.html, receiptPayload.title);
+    }
   };
 
-  // Print Combined Unified Receipt
-  const handlePrintReceipt = (
+  // Build Combined Unified Receipt HTML & trigger local auto-save
+  const buildCombinedReceiptDocument = (
     results: { groupId: string; rowId: number; fee: number; paidNow: number; totalReceived: number; debt: number }[]
-  ) => {
-    if (!selectedStudent) return;
+  ): { html: string; title: string } | null => {
+    if (!selectedStudent) return null;
 
     const studentId = selectedStudent.barcode;
     const printDocTitle =
       sanitizePrintTitle(`${selectedStudent.name} - ${studentId || 'وصل تسديد'}`) ||
       `وصل تسديد متعدد - ${selectedStudent.name}`;
-
-    const originalParentTitle = typeof document !== 'undefined' ? document.title : '';
-    if (typeof document !== 'undefined') {
-      document.title = printDocTitle;
-    }
-    const restoreParentTitle = () => {
-      if (typeof document !== 'undefined' && originalParentTitle) {
-        document.title = originalParentTitle;
-      }
-      if (typeof window !== 'undefined') {
-        window.removeEventListener('afterprint', restoreParentTitle);
-      }
-    };
-    if (typeof window !== 'undefined') {
-      window.addEventListener('afterprint', restoreParentTitle, { once: true });
-      setTimeout(restoreParentTitle, 5000);
-    }
-
-    const printWindow = window.open('', '_blank', receiptFormat === 'thermal' ? 'width=420,height=650' : 'width=750,height=900');
-    if (!printWindow) return;
-    printWindow.document.title = printDocTitle;
 
     const printDate = new Date().toLocaleDateString('ar-DZ');
     const printTime = new Date().toLocaleTimeString('ar-DZ', { hour: '2-digit', minute: '2-digit' });
@@ -712,23 +706,14 @@ export default function MultiGroupPaymentModal({
         </html>
       `;
 
-      // Auto-save Thermal PDF
+      // Auto-save Thermal PDF (on local desktop host only)
       saveReceiptPdfToServer({
         html: thermalDocHtml,
         filename: `وصل_موحد_${selectedStudent.name}_${receiptNo}`,
         folderDate: new Date().toISOString().slice(0, 10),
       });
 
-      printWindow.document.write(`
-        ${thermalDocHtml}
-        <script>
-          window.onload = function() {
-            document.title = ${JSON.stringify(printDocTitle)};
-            window.print();
-            setTimeout(function() { window.close(); }, 500);
-          };
-        </script>
-      `);
+      return { html: thermalDocHtml, title: printDocTitle };
     } else {
       // Standard A4 Combined Receipt
       const a4DocHtml = `
@@ -826,26 +811,15 @@ export default function MultiGroupPaymentModal({
         </html>
       `;
 
-      // Auto-save A4 Combined Receipt PDF
+      // Auto-save A4 Combined Receipt PDF (on local desktop host only)
       saveReceiptPdfToServer({
         html: a4DocHtml,
         filename: `وصل_A4_موحد_${selectedStudent.name}_${receiptNo}`,
         folderDate: new Date().toISOString().slice(0, 10),
       });
 
-      printWindow.document.write(`
-        ${a4DocHtml}
-        <script>
-          window.onload = function() {
-            document.title = ${JSON.stringify(printDocTitle)};
-            window.print();
-            setTimeout(function() { window.close(); }, 500);
-          };
-        </script>
-      `);
+      return { html: a4DocHtml, title: printDocTitle };
     }
-
-    printWindow.document.close();
   };
 
   return (

@@ -123,6 +123,119 @@ export function buildThermalReceiptDocumentHtml(receipt: ThermalReceiptData, tit
   `;
 }
 
+let activePrintIframe: HTMLIFrameElement | null = null;
+
+/**
+ * Prints an HTML document cleanly via a hidden same-tab iframe instead of window.open().
+ * Prevents the Chromium same-origin popup window.print() deadlock that freezes the parent
+ * scanner tab when a popup opens behind the main window or fails to auto-close.
+ */
+export function printHtmlSafely(docHtml: string, printTitle?: string): void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+
+  if (activePrintIframe) {
+    try {
+      activePrintIframe.remove();
+    } catch {}
+    activePrintIframe = null;
+  }
+
+  const originalTitle = document.title;
+  let titleRestored = false;
+  const restoreTitle = () => {
+    if (titleRestored) return;
+    titleRestored = true;
+    try {
+      if (originalTitle) document.title = originalTitle;
+    } catch {}
+  };
+
+  const iframe = document.createElement('iframe');
+  iframe.setAttribute('aria-hidden', 'true');
+  iframe.style.position = 'fixed';
+  iframe.style.right = '0';
+  iframe.style.bottom = '0';
+  iframe.style.width = '0';
+  iframe.style.height = '0';
+  iframe.style.border = '0';
+  iframe.style.opacity = '0';
+  iframe.style.pointerEvents = 'none';
+  document.body.appendChild(iframe);
+  activePrintIframe = iframe;
+
+  let cleanedUp = false;
+  const cleanup = () => {
+    if (cleanedUp) return;
+    cleanedUp = true;
+    restoreTitle();
+    if (activePrintIframe === iframe) {
+      activePrintIframe = null;
+    }
+    try {
+      iframe.remove();
+    } catch {}
+  };
+
+  const frameDoc = iframe.contentDocument || iframe.contentWindow?.document;
+  const frameWin = iframe.contentWindow;
+  if (!frameDoc || !frameWin) {
+    cleanup();
+    return;
+  }
+
+  frameDoc.open();
+  frameDoc.write(docHtml);
+  frameDoc.close();
+
+  let hasPrinted = false;
+  const triggerPrint = () => {
+    if (hasPrinted || cleanedUp) return;
+    hasPrinted = true;
+
+    const onAfterPrint = () => {
+      setTimeout(cleanup, 100);
+    };
+
+    try {
+      if (printTitle) {
+        document.title = printTitle;
+      }
+      frameWin.addEventListener('afterprint', onAfterPrint, { once: true });
+      window.addEventListener('afterprint', onAfterPrint, { once: true });
+
+      frameWin.focus();
+      frameWin.print();
+    } catch (err) {
+      console.warn('Iframe print failed:', err);
+      cleanup();
+    }
+
+    // Safety nets so title is always restored and iframe never leaks
+    setTimeout(restoreTitle, 3000);
+    setTimeout(cleanup, 60000);
+  };
+
+  const images = Array.from(frameDoc.images || []);
+  const pendingImages = images.filter((img) => !img.complete);
+  if (pendingImages.length === 0) {
+    setTimeout(triggerPrint, 50);
+  } else {
+    let remaining = pendingImages.length;
+    const onImgDone = () => {
+      remaining -= 1;
+      if (remaining <= 0) {
+        setTimeout(triggerPrint, 30);
+      }
+    };
+    pendingImages.forEach((img) => {
+      img.addEventListener('load', onImgDone, { once: true });
+      img.addEventListener('error', onImgDone, { once: true });
+    });
+    // Guarantee print fires even if an image is slow or blocked
+    setTimeout(triggerPrint, 500);
+  }
+}
+
 /**
  * Print a single 80mm thermal receipt immediately and automatically save PDF to PC
  */
@@ -141,38 +254,7 @@ export function printSingleThermalReceipt(receipt: ThermalReceiptData) {
     folderDate: receipt.date ? receipt.date.replace(/[\/\\]/g, '-') : undefined,
   });
 
-  const originalParentTitle = typeof document !== 'undefined' ? document.title : '';
-  if (typeof document !== 'undefined') {
-    document.title = receiptTitle;
-  }
-  const restoreParentTitle = () => {
-    if (typeof document !== 'undefined' && originalParentTitle) {
-      document.title = originalParentTitle;
-    }
-    if (typeof window !== 'undefined') {
-      window.removeEventListener('afterprint', restoreParentTitle);
-    }
-  };
-  if (typeof window !== 'undefined') {
-    window.addEventListener('afterprint', restoreParentTitle, { once: true });
-    setTimeout(restoreParentTitle, 5000);
-  }
-
-  const printWindow = window.open('', '_blank', 'width=400,height=550');
-  if (!printWindow) return;
-  printWindow.document.title = receiptTitle;
-
-  printWindow.document.write(`
-    ${docHtml}
-    <script>
-      window.onload = function() {
-        document.title = ${JSON.stringify(receiptTitle)};
-        window.print();
-        setTimeout(function() { window.close(); }, 600);
-      };
-    </script>
-  `);
-  printWindow.document.close();
+  printHtmlSafely(docHtml, receiptTitle);
 }
 
 /**
@@ -196,27 +278,6 @@ export function printBatchThermalReceipts(receipts: ThermalReceiptData[]) {
   });
   saveBatchReceiptsPdfToServer(batchSaveItems);
 
-  const originalParentTitle = typeof document !== 'undefined' ? document.title : '';
-  if (typeof document !== 'undefined') {
-    document.title = batchTitle;
-  }
-  const restoreParentTitle = () => {
-    if (typeof document !== 'undefined' && originalParentTitle) {
-      document.title = originalParentTitle;
-    }
-    if (typeof window !== 'undefined') {
-      window.removeEventListener('afterprint', restoreParentTitle);
-    }
-  };
-  if (typeof window !== 'undefined') {
-    window.addEventListener('afterprint', restoreParentTitle, { once: true });
-    setTimeout(restoreParentTitle, 5000);
-  }
-
-  const printWindow = window.open('', '_blank', 'width=400,height=600');
-  if (!printWindow) return;
-  printWindow.document.title = batchTitle;
-
   const bodyHtml = receipts
     .map((r, idx) => `
       <div style="${idx > 0 ? 'page-break-before: always; break-before: page; margin-top: 20px;' : ''}">
@@ -225,7 +286,7 @@ export function printBatchThermalReceipts(receipts: ThermalReceiptData[]) {
     `)
     .join('');
 
-  printWindow.document.write(`
+  const batchDocHtml = `
     <!DOCTYPE html>
     <html dir="rtl" lang="ar">
       <head>
@@ -259,15 +320,9 @@ export function printBatchThermalReceipts(receipts: ThermalReceiptData[]) {
       </head>
       <body>
         ${bodyHtml}
-        <script>
-          window.onload = function() {
-            document.title = ${JSON.stringify(batchTitle)};
-            window.print();
-            setTimeout(function() { window.close(); }, 600);
-          };
-        </script>
       </body>
     </html>
-  `);
-  printWindow.document.close();
+  `;
+
+  printHtmlSafely(batchDocHtml, batchTitle);
 }
