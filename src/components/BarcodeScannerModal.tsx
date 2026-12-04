@@ -53,6 +53,7 @@ import {
   formatGroupTime,
   getTodayArabicDayName,
   getDefaultSessionIndex,
+  getLastSessionWithAttendance,
   findCoveringMatch,
   normalizeSubjectName,
   isVipGroupId
@@ -199,6 +200,7 @@ export default function BarcodeScannerModal({ initialGroupId, onClose, isScreen 
     addStudent,
     transferStudent,
     updateStudentFullFinances,
+    updateSessionDates,
     cloudSyncStatus,
     lastSyncedAt,
     syncNow
@@ -261,16 +263,19 @@ export default function BarcodeScannerModal({ initialGroupId, onClose, isScreen 
   });
 
   // Covering groups added specifically for today
+  const getTodayInputDate = () => formatToYYYYMMDD(new Date()).replace(/\//g, '-');
   const [coveringGroupIds, setCoveringGroupIds] = useState<string[]>([]);
   const [showAddCoverGroupModal, setShowAddCoverGroupModal] = useState(false);
   const [newCoverGroupId, setNewCoverGroupId] = useState<string>('');
   const [newCoverGroupSessionIdx, setNewCoverGroupSessionIdx] = useState<number>(0);
+  const [newCoverDate, setNewCoverDate] = useState<string>(() => formatToYYYYMMDD(new Date()).replace(/\//g, '-'));
 
   // Station Group Add Modal & Create New Group Modal
   const [showAddStationGroupModal, setShowAddStationGroupModal] = useState(false);
   const [stationSelectedGid, setStationSelectedGid] = useState<string>('');
   const [stationSelectedSessionIdx, setStationSelectedSessionIdx] = useState<number>(0);
   const [stationIsCovering, setStationIsCovering] = useState<boolean>(false);
+  const [stationCoverDate, setStationCoverDate] = useState<string>(() => formatToYYYYMMDD(new Date()).replace(/\//g, '-'));
   const [isAddGroupModalOpen, setIsAddGroupModalOpen] = useState<boolean>(false);
 
   // Recent scans live history list (on the Right side)
@@ -654,6 +659,33 @@ export default function BarcodeScannerModal({ initialGroupId, onClose, isScreen 
     );
   };
 
+  // Pick the default session index to cover: today's session if it matches, otherwise the next unstudied session
+  const getCoveringDefaultSessionIndex = (gSheet?: GroupSheet): number => {
+    if (!gSheet) return 0;
+    const totalSessions = gSheet.sessionDates?.length || gSheet.sessionCount || 4;
+    const todayIdx = (gSheet.sessionDates || []).findIndex((d) => isSessionDateToday(d));
+    if (todayIdx !== -1) return todayIdx;
+    const lastAtt = getLastSessionWithAttendance(gSheet.students || [], totalSessions);
+    if (lastAtt === -1) return 0;
+    if (lastAtt + 1 < totalSessions) return lastAtt + 1;
+    return Math.max(0, Math.min(lastAtt, totalSessions - 1));
+  };
+
+  // Update the covered session's date to the covering date (keeping all other sessions' dates untouched)
+  const applyCoveringSessionDate = (gid: string, sessionIdx: number, coverDateStr?: string) => {
+    const gSheet = data.groupData[gid];
+    if (!gSheet) return;
+    const totalSessions = Math.max(gSheet.sessionDates?.length || gSheet.sessionCount || 4, sessionIdx + 1);
+    const nextDates = Array.from({ length: totalSessions }).map(
+      (_, i) => gSheet.sessionDates?.[i] || `حصة ${i + 1}`
+    );
+    const formattedCoverDate = formatToYYYYMMDD(coverDateStr || new Date());
+    if (formattedCoverDate && nextDates[sessionIdx] !== formattedCoverDate) {
+      nextDates[sessionIdx] = formattedCoverDate;
+      updateSessionDates(gid, nextDates);
+    }
+  };
+
   // Add covering group for today handler
   const handleConfirmAddCoverGroup = () => {
     const gid = newCoverGroupId || data.groups[0]?.id;
@@ -663,6 +695,8 @@ export default function BarcodeScannerModal({ initialGroupId, onClose, isScreen 
       setDismissedGroupIds(nextDismissed);
       saveDismissedGroupIds(nextDismissed);
     }
+    // Update the covered session's date to the covering date
+    applyCoveringSessionDate(gid, newCoverGroupSessionIdx, newCoverDate);
     setCoveringGroupIds((prev) => Array.from(new Set([...prev, gid])));
     setActiveGroups((prev) => {
       if (prev.some((g) => g.groupId === gid)) {
@@ -683,6 +717,8 @@ export default function BarcodeScannerModal({ initialGroupId, onClose, isScreen 
       saveDismissedGroupIds(nextDismissed);
     }
     if (stationIsCovering) {
+      // Update the covered session's date to the covering date
+      applyCoveringSessionDate(gid, stationSelectedSessionIdx, stationCoverDate);
       setCoveringGroupIds((prev) => Array.from(new Set([...prev, gid])));
     }
     setActiveGroups((prev) => {
@@ -2529,11 +2565,14 @@ export default function BarcodeScannerModal({ initialGroupId, onClose, isScreen 
                         className="m3-input"
                         style={{ padding: '3px 6px', fontSize: '0.76rem', fontWeight: 700, width: '100%', height: '28px' }}
                       >
-                        {Array.from({ length: gSheet?.sessionCount || 4 }).map((_, sIdx) => (
-                          <option key={sIdx} value={sIdx}>
-                            الحصة {sIdx + 1}
-                          </option>
-                        ))}
+                        {Array.from({ length: gSheet?.sessionCount || 4 }).map((_, sIdx) => {
+                          const sDate = gSheet?.sessionDates?.[sIdx] ? formatToYYYYMMDD(gSheet.sessionDates[sIdx]) : '';
+                          return (
+                            <option key={sIdx} value={sIdx}>
+                              الحصة {sIdx + 1}{sDate ? ` (${sDate})` : ''}
+                            </option>
+                          );
+                        })}
                       </select>
                     </div>
                   </div>
@@ -2710,6 +2749,7 @@ export default function BarcodeScannerModal({ initialGroupId, onClose, isScreen 
                 const gSheet = data.groupData[gid];
                 setStationSelectedSessionIdx(gSheet ? getDefaultSessionIndex(gSheet, new Date()) : 0);
                 setStationIsCovering(false);
+                setStationCoverDate(getTodayInputDate());
                 setShowAddStationGroupModal(true);
               }}
               style={{
@@ -2761,8 +2801,10 @@ export default function BarcodeScannerModal({ initialGroupId, onClose, isScreen 
               <button
                 type="button"
                 onClick={() => {
-                  setNewCoverGroupId(data.groups[0]?.id || '');
-                  setNewCoverGroupSessionIdx(0);
+                  const firstGid = data.groups[0]?.id || '';
+                  setNewCoverGroupId(firstGid);
+                  setNewCoverGroupSessionIdx(getCoveringDefaultSessionIndex(data.groupData[firstGid]));
+                  setNewCoverDate(getTodayInputDate());
                   setShowAddCoverGroupModal(true);
                 }}
                 className="m3-btn m3-btn-sm"
@@ -4769,18 +4811,16 @@ export default function BarcodeScannerModal({ initialGroupId, onClose, isScreen 
                 <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, marginBottom: '3px' }}>
                   الفوج:
                 </label>
-                <select
-                  value={newCoverGroupId}
-                  onChange={(e) => setNewCoverGroupId(e.target.value)}
-                  className="m3-input"
-                  style={{ width: '100%', height: '36px', padding: '4px 8px', fontSize: '0.84rem', fontWeight: 800, color: 'var(--md-sys-color-on-surface)', backgroundColor: '#fff' }}
-                >
-                  {data.groups.map((g) => (
-                    <option key={g.id} value={g.id}>
-                      فوج {g.id} ({g.subject} - الأستاذ: {g.teacherName})
-                    </option>
-                  ))}
-                </select>
+                <CompactGroupSearchSelect
+                  selectedGroupId={newCoverGroupId}
+                  onSelectGroup={(selectedGid) => {
+                    setNewCoverGroupId(selectedGid);
+                    setNewCoverGroupSessionIdx(getCoveringDefaultSessionIndex(data.groupData[selectedGid]));
+                  }}
+                  groups={data.groups}
+                  groupData={data.groupData}
+                  height="38px"
+                />
               </div>
 
               <div>
@@ -4793,12 +4833,47 @@ export default function BarcodeScannerModal({ initialGroupId, onClose, isScreen 
                   className="m3-input"
                   style={{ width: '100%', height: '36px', padding: '4px 8px', fontSize: '0.84rem', fontWeight: 800, color: 'var(--md-sys-color-on-surface)', backgroundColor: '#fff' }}
                 >
-                  {Array.from({ length: data.groupData[newCoverGroupId]?.sessionCount || 4 }).map((_, i) => (
-                    <option key={i} value={i}>
-                      الحصة {i + 1}
-                    </option>
-                  ))}
+                  {Array.from({ length: data.groupData[newCoverGroupId]?.sessionCount || data.groupData[newCoverGroupId]?.sessionDates?.length || 4 }).map((_, i) => {
+                    const existingDate = data.groupData[newCoverGroupId]?.sessionDates?.[i]
+                      ? formatToYYYYMMDD(data.groupData[newCoverGroupId].sessionDates[i])
+                      : '';
+                    return (
+                      <option key={i} value={i}>
+                        الحصة {i + 1}{existingDate ? ` (المبرمجة: ${existingDate})` : ''}
+                      </option>
+                    );
+                  })}
                 </select>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, marginBottom: '3px' }}>
+                  تاريخ حصة التعويض (سيتم تحديث تاريخ الحصة المختارة إليه):
+                </label>
+                <input
+                  type="date"
+                  value={newCoverDate}
+                  onChange={(e) => setNewCoverDate(e.target.value)}
+                  className="m3-input"
+                  style={{ width: '100%', height: '36px', padding: '4px 10px', fontSize: '0.84rem', fontWeight: 800, direction: 'ltr', textAlign: 'right' }}
+                />
+                {newCoverDate && (
+                  <div
+                    style={{
+                      marginTop: '6px',
+                      fontSize: '0.76rem',
+                      fontWeight: 700,
+                      color: '#92400e',
+                      backgroundColor: '#fffbeb',
+                      border: '1px solid #fde68a',
+                      borderRadius: '6px',
+                      padding: '6px 10px'
+                    }}
+                  >
+                    📅 سيتم تحديث تاريخ <strong>الحصة {newCoverGroupSessionIdx + 1}</strong> تلقائياً إلى{' '}
+                    <strong dir="ltr">{formatToYYYYMMDD(newCoverDate)}</strong>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -5792,7 +5867,11 @@ export default function BarcodeScannerModal({ initialGroupId, onClose, isScreen 
                   onSelectGroup={(newGid) => {
                     setStationSelectedGid(newGid);
                     const gSheet = data.groupData[newGid];
-                    setStationSelectedSessionIdx(gSheet ? getDefaultSessionIndex(gSheet, new Date()) : 0);
+                    setStationSelectedSessionIdx(
+                      stationIsCovering
+                        ? getCoveringDefaultSessionIndex(gSheet)
+                        : (gSheet ? getDefaultSessionIndex(gSheet, new Date()) : 0)
+                    );
                   }}
                   groups={data.groups}
                   groupData={data.groupData}
@@ -5810,11 +5889,16 @@ export default function BarcodeScannerModal({ initialGroupId, onClose, isScreen 
                   className="m3-input"
                   style={{ width: '100%', height: '38px', padding: '4px 10px', fontSize: '0.86rem', fontWeight: 800, color: 'var(--md-sys-color-on-surface)', backgroundColor: '#fff' }}
                 >
-                  {Array.from({ length: data.groupData[stationSelectedGid]?.sessionCount || data.groupData[stationSelectedGid]?.sessionDates?.length || 4 }).map((_, i) => (
-                    <option key={i} value={i}>
-                      الحصة {i + 1}
-                    </option>
-                  ))}
+                  {Array.from({ length: data.groupData[stationSelectedGid]?.sessionCount || data.groupData[stationSelectedGid]?.sessionDates?.length || 4 }).map((_, i) => {
+                    const existingDate = data.groupData[stationSelectedGid]?.sessionDates?.[i]
+                      ? formatToYYYYMMDD(data.groupData[stationSelectedGid].sessionDates[i])
+                      : '';
+                    return (
+                      <option key={i} value={i}>
+                        الحصة {i + 1}{existingDate ? ` (${existingDate})` : ''}
+                      </option>
+                    );
+                  })}
                 </select>
               </div>
 
@@ -5836,11 +5920,49 @@ export default function BarcodeScannerModal({ initialGroupId, onClose, isScreen 
                 <input
                   type="checkbox"
                   checked={stationIsCovering}
-                  onChange={(e) => setStationIsCovering(e.target.checked)}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setStationIsCovering(checked);
+                    if (checked) {
+                      setStationCoverDate(getTodayInputDate());
+                      const gSheet = data.groupData[stationSelectedGid];
+                      if (gSheet) {
+                        setStationSelectedSessionIdx(getCoveringDefaultSessionIndex(gSheet));
+                      }
+                    }
+                  }}
                   style={{ width: '16px', height: '16px', cursor: 'pointer' }}
                 />
                 <span>تحديد كفوج تعويض لهذا اليوم 🔄</span>
               </label>
+
+              {stationIsCovering && (
+                <div
+                  style={{
+                    backgroundColor: '#fffbeb',
+                    border: '1px solid #fcd34d',
+                    borderRadius: '8px',
+                    padding: '10px 12px'
+                  }}
+                >
+                  <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 800, color: '#92400e', marginBottom: '4px' }}>
+                    تاريخ حصة التعويض:
+                  </label>
+                  <input
+                    type="date"
+                    value={stationCoverDate}
+                    onChange={(e) => setStationCoverDate(e.target.value)}
+                    className="m3-input"
+                    style={{ width: '100%', height: '34px', padding: '4px 8px', fontSize: '0.84rem', fontWeight: 800, direction: 'ltr', textAlign: 'right', backgroundColor: '#fff' }}
+                  />
+                  {stationCoverDate && (
+                    <div style={{ marginTop: '6px', fontSize: '0.74rem', fontWeight: 700, color: '#92400e' }}>
+                      📅 سيتم تحديث تاريخ <strong>الحصة {stationSelectedSessionIdx + 1}</strong> تلقائياً إلى{' '}
+                      <strong dir="ltr">{formatToYYYYMMDD(stationCoverDate)}</strong>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>

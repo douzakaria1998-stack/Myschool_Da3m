@@ -4420,7 +4420,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   // Update session dates for a group
   const updateSessionDates = (groupId: string, dates: string[]) => {
-    const group = data.groupData[groupId];
+    const currentData = dataRef.current || data;
+    const group = currentData.groupData[groupId];
     if (!group) return;
 
     // Ensure students' attendance and payments arrays have at least dates.length elements
@@ -4440,7 +4441,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return calculateStudentFinances(
         { ...s, attendance: nextAtt, payments: nextPay },
         group.type,
-        data.pricingTiers,
+        currentData.pricingTiers,
         { ...group, sessionDates: dates, sessionCount: dates.length }
       );
     });
@@ -4452,15 +4453,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       students: updatedStudents
     };
 
-    const updatedGroupsMeta = data.groups.map((g) =>
+    const updatedGroupsMeta = currentData.groups.map((g) =>
       g.id === groupId ? { ...g, sessionCount: dates.length, sessionDates: dates } : g
     );
 
     persistData({
-      ...data,
+      ...currentData,
       groups: updatedGroupsMeta,
       groupData: {
-        ...data.groupData,
+        ...currentData.groupData,
         [groupId]: updatedGroup
       }
     });
