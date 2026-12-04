@@ -11,6 +11,7 @@ import {
   Users,
   GraduationCap,
   IdCard,
+  CreditCard,
   Printer,
   Settings,
   Sparkles,
@@ -65,6 +66,13 @@ export default function NavRail() {
       icon: IdCard,
       labelAr: 'سجل التلاميذ',
       labelEn: 'Students'
+    },
+    {
+      basePath: '/payments',
+      href: '/payments',
+      icon: CreditCard,
+      labelAr: 'المدفوعات',
+      labelEn: 'Payments'
     },
     {
       basePath: '/print',

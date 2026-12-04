@@ -61,6 +61,10 @@ interface AppContextType {
   addToPrintQueue: (receipt: QueuedReceipt) => void;
   removeFromPrintQueue: (id: string) => void;
   clearPrintQueue: () => void;
+  markReceiptsPrinted: (
+    entries: { groupId: string; rowId?: number; studentName?: string; barcode?: string; paidAmount?: number }[],
+    printed?: boolean
+  ) => void;
   endSessionAndMarkAbsent: (groupId: string, sessionIndex: number) => { presentCount: number; makeupCount: number; absentCount: number };
   recordCoverAttendance: (
     activeGroupId: string,
@@ -537,6 +541,25 @@ function mergeAttendanceSafely(remote: CenterData, local: CenterData): CenterDat
     }
   });
   merged.paymentTransactions = mergedTransactions;
+
+  // 5. Merge printedReceipts by keeping the entry with the newest updatedAt timestamp per key
+  const mergedPrintedReceipts: Record<string, any> = {};
+  const allReceiptKeys = new Set([
+    ...Object.keys(primary.printedReceipts || {}),
+    ...Object.keys(secondary.printedReceipts || {})
+  ]);
+  allReceiptKeys.forEach((key) => {
+    const gidPart = key.split('_')[0] || '';
+    if (gidPart && isGroupDeleted(gidPart)) return;
+    const pEntry = primary.printedReceipts?.[key];
+    const sEntry = secondary.printedReceipts?.[key];
+    if (pEntry && sEntry) {
+      mergedPrintedReceipts[key] = (pEntry.updatedAt || 0) >= (sEntry.updatedAt || 0) ? pEntry : sEntry;
+    } else if (pEntry || sEntry) {
+      mergedPrintedReceipts[key] = (pEntry || sEntry)!;
+    }
+  });
+  merged.printedReceipts = mergedPrintedReceipts;
 
   return merged;
 }
@@ -1360,6 +1383,89 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     try {
       localStorage.removeItem('da3m_print_queue_v1');
     } catch (e) {}
+  };
+
+  // Mark one or more student-group receipts as Printed (or Not Printed) persistently in CenterData
+  const markReceiptsPrinted = (
+    entries: { groupId: string; rowId?: number; studentName?: string; barcode?: string; paidAmount?: number }[],
+    printed: boolean = true
+  ) => {
+    if (!entries || entries.length === 0) return;
+    const currentData = dataRef.current || data;
+    const nextPrinted = { ...(currentData.printedReceipts || {}) };
+    const now = Date.now();
+    const nowStr = `${formatToYYYYMMDD(new Date())} ${new Date().toLocaleTimeString('ar-DZ', { hour: '2-digit', minute: '2-digit' })}`;
+    const settledPairs: { groupId: string; rowId: number }[] = [];
+    let hasChanges = false;
+
+    entries.forEach((entry) => {
+      const gid = (entry.groupId || '').trim().toUpperCase();
+      if (!gid) return;
+      const gSheet = currentData.groupData[gid];
+      let resolvedRowId = entry.rowId && entry.rowId > 0 ? entry.rowId : 0;
+      let matchedStudent: StudentRecord | undefined;
+
+      if (gSheet && Array.isArray(gSheet.students)) {
+        if (resolvedRowId > 0) {
+          matchedStudent = gSheet.students.find((s) => s.rowId === resolvedRowId);
+        }
+        if (!matchedStudent && (entry.barcode || entry.studentName)) {
+          const bcUpper = (entry.barcode || '').trim().toUpperCase();
+          const normName = entry.studentName ? normalizeArabicName(entry.studentName) : '';
+          matchedStudent = gSheet.students.find(
+            (s) =>
+              !isSummaryRow(s, gid) &&
+              ((bcUpper && s.barcode && s.barcode.trim().toUpperCase() === bcUpper) ||
+                (normName && normalizeArabicName(s.name) === normName))
+          );
+          if (matchedStudent) {
+            resolvedRowId = matchedStudent.rowId;
+          }
+        }
+      }
+
+      if (resolvedRowId <= 0) return;
+      const key = `${gid}_${resolvedRowId}`;
+      const paidAmt =
+        typeof entry.paidAmount === 'number' && entry.paidAmount > 0
+          ? entry.paidAmount
+          : matchedStudent?.totalReceived || 0;
+
+      nextPrinted[key] = {
+        printed,
+        updatedAt: now,
+        printedAtStr: printed ? nowStr : undefined,
+        paidAmountAtPrint: printed ? paidAmt : undefined
+      };
+      hasChanges = true;
+      if (printed) {
+        settledPairs.push({ groupId: gid, rowId: resolvedRowId });
+      }
+    });
+
+    if (!hasChanges) return;
+
+    if (settledPairs.length > 0) {
+      setPrintQueue((prev) => {
+        const filtered = prev.filter(
+          (q) =>
+            !settledPairs.some(
+              (sp) => sp.groupId === (q.groupId || '').trim().toUpperCase() && sp.rowId === q.studentRowId
+            )
+        );
+        if (filtered.length !== prev.length) {
+          try {
+            localStorage.setItem('da3m_print_queue_v1', JSON.stringify(filtered));
+          } catch (e) {}
+        }
+        return filtered;
+      });
+    }
+
+    persistData({
+      ...currentData,
+      printedReceipts: nextPrinted
+    });
   };
 
   const [cloudSyncStatus, setCloudSyncStatus] = useState<'synced' | 'syncing' | 'offline' | 'error'>('synced');
@@ -4821,6 +4927,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         addToPrintQueue,
         removeFromPrintQueue,
         clearPrintQueue,
+        markReceiptsPrinted,
         endSessionAndMarkAbsent,
         recordCoverAttendance,
         recordAttendanceAndPayment,

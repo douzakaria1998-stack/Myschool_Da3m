@@ -75,7 +75,7 @@ export default function MultiGroupPaymentModal({
   initialSubjectFilter,
   onPaymentSuccess
 }: Props) {
-  const { data, recordMultiGroupPayment, applyStudentDiscount } = useApp();
+  const { data, recordMultiGroupPayment, applyStudentDiscount, markReceiptsPrinted } = useApp();
 
   // Inline discount editing state
   const [editingDiscountGroupId, setEditingDiscountGroupId] = useState<string | null>(null);
@@ -531,7 +531,20 @@ export default function MultiGroupPaymentModal({
           }));
 
         // Build receipt HTML before closing so React unmounts the modal cleanly BEFORE print dialog opens
-        const receiptPayload = buildCombinedReceiptDocument([...results, ...nonPayingSelected]);
+        const combinedResults = [...results, ...nonPayingSelected];
+        const receiptPayload = buildCombinedReceiptDocument(combinedResults);
+        markReceiptsPrinted(
+          combinedResults
+            .filter((r) => r.paidNow > 0 || r.totalReceived > 0)
+            .map((r) => ({
+              groupId: r.groupId,
+              rowId: r.rowId > 0 ? r.rowId : undefined,
+              studentName: selectedStudent.name,
+              barcode: selectedStudent.barcode,
+              paidAmount: r.totalReceived
+            })),
+          true
+        );
         setIsSaving(false);
         onClose();
         if (receiptPayload) {
@@ -575,6 +588,17 @@ export default function MultiGroupPaymentModal({
     const receiptPayload = buildCombinedReceiptDocument(receiptRecords);
     if (receiptPayload) {
       printHtmlSafely(receiptPayload.html, receiptPayload.title);
+      markReceiptsPrinted(
+        receiptRecords
+          .filter((r) => r.paidNow > 0 || r.totalReceived > 0)
+          .map((r) => ({
+            groupId: r.groupId,
+            studentName: selectedStudent.name,
+            barcode: selectedStudent.barcode,
+            paidAmount: r.totalReceived
+          })),
+        true
+      );
     }
   };
 

@@ -16,7 +16,7 @@ interface Props {
 }
 
 export default function StudentPaymentModal({ groupId, student, onClose }: Props) {
-  const { updateStudentFullFinances, data } = useApp();
+  const { updateStudentFullFinances, markReceiptsPrinted, data } = useApp();
   const group = data.groupData[groupId];
 
   const [discount, setDiscount] = useState<DiscountType>(student.discount || '1');
@@ -220,6 +220,7 @@ export default function StudentPaymentModal({ groupId, student, onClose }: Props
     });
 
     printHtmlSafely(a4DocHtml, receiptTitle);
+    markReceiptsPrinted([{ groupId, rowId: student.rowId, paidAmount: totalPaid }], true);
   };
 
   // Printable 80mm Thermal Receipt trigger
@@ -331,6 +332,7 @@ export default function StudentPaymentModal({ groupId, student, onClose }: Props
     });
 
     printHtmlSafely(thermalDocHtml, receiptTitle);
+    markReceiptsPrinted([{ groupId, rowId: student.rowId, paidAmount: totalPaid }], true);
   };
 
   const currentTotalPaid = livePreview.totalReceived;

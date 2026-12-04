@@ -197,6 +197,7 @@ export default function BarcodeScannerModal({ initialGroupId, onClose, isScreen 
     addToPrintQueue,
     removeFromPrintQueue,
     clearPrintQueue,
+    markReceiptsPrinted,
     addStudent,
     transferStudent,
     updateStudentFullFinances,
@@ -2019,6 +2020,7 @@ export default function BarcodeScannerModal({ initialGroupId, onClose, isScreen 
 
     if (printNow) {
       printSingleThermalReceipt(receiptData);
+      markReceiptsPrinted([{ groupId, rowId: student.rowId, paidAmount: totalPaid }], true);
     } else {
       addToPrintQueue({
         id: `queue-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
@@ -2209,6 +2211,7 @@ export default function BarcodeScannerModal({ initialGroupId, onClose, isScreen 
 
     if (printImmediately) {
       printSingleThermalReceipt(receiptData);
+      markReceiptsPrinted([{ groupId, rowId: student.rowId, paidAmount: totalPaid }], true);
     } else {
       addToPrintQueue({
         id: `queue-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
@@ -5724,6 +5727,15 @@ export default function BarcodeScannerModal({ initialGroupId, onClose, isScreen 
                           };
                         })
                       );
+                      markReceiptsPrinted(
+                        printQueue.map((q) => ({
+                          groupId: q.groupId,
+                          rowId: q.studentRowId,
+                          studentName: q.studentName,
+                          paidAmount: q.totalPaid
+                        })),
+                        true
+                      );
                     }}
                     className="m3-btn m3-btn-primary"
                     style={{ fontWeight: 800, display: 'flex', alignItems: 'center', gap: '6px' }}
@@ -5791,6 +5803,10 @@ export default function BarcodeScannerModal({ initialGroupId, onClose, isScreen 
                               totalSessions: gSheet?.sessionDates?.length || gSheet?.sessionCount || 4,
                               sessionDate: gSheet?.sessionDates?.[sIdx] ? formatToYYYYMMDD(gSheet.sessionDates[sIdx]) : undefined
                             });
+                            markReceiptsPrinted(
+                              [{ groupId: item.groupId, rowId: item.studentRowId, studentName: item.studentName, paidAmount: item.totalPaid }],
+                              true
+                            );
                             removeFromPrintQueue(item.id);
                           }}
                           className="m3-btn m3-btn-outlined m3-btn-sm"

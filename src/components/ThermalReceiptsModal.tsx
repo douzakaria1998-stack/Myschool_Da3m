@@ -14,7 +14,7 @@ interface Props {
 }
 
 export default function ThermalReceiptsModal({ group, onClose }: Props) {
-  const { data, batchUpdateSessionPayments } = useApp();
+  const { data, batchUpdateSessionPayments, markReceiptsPrinted } = useApp();
 
   // Selected session index (0 to 7):
   // Priority 1: Today's date matches session date
@@ -431,6 +431,16 @@ export default function ThermalReceiptsModal({ group, onClose }: Props) {
       alert('يرجى تحديد تلميذ واحد على الأقل لطباعة وصله!');
       return;
     }
+
+    markReceiptsPrinted(
+      listToPrint.map((s) => ({
+        groupId: group.groupId,
+        rowId: s.rowId,
+        studentName: s.name,
+        paidAmount: s.totalReceived
+      })),
+      true
+    );
 
     const printDateStr = formatToYYYYMMDD(new Date());
     const printTimeStr = new Date().toLocaleTimeString('ar-DZ', { hour: '2-digit', minute: '2-digit' });

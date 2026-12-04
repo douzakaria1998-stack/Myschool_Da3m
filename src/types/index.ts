@@ -169,6 +169,13 @@ export interface CenterCredentials {
   adminPass: string;
 }
 
+export interface PrintedReceiptStatus {
+  printed: boolean;
+  updatedAt: number;
+  printedAtStr?: string;
+  paidAmountAtPrint?: number;
+}
+
 export interface CenterData {
   centerName: string;
   academicYear: string;
@@ -179,6 +186,7 @@ export interface CenterData {
   pricingTiers: PricingTier[];
   credentials: CenterCredentials;
   paymentTransactions?: any[];
+  printedReceipts?: Record<string, PrintedReceiptStatus>;
   deletedStudents?: DeletedStudentArchiveItem[];
   deletedGroups?: string[];
 }

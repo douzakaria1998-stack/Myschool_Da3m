@@ -36,7 +36,7 @@ interface Props {
 }
 
 export default function HourlyPaymentFilterModal({ isOpen, onClose, initialGroupId }: Props) {
-  const { data } = useApp();
+  const { data, markReceiptsPrinted } = useApp();
 
   // Selected Date (default: today)
   const todayYYYYMMDD = useMemo(() => formatToYYYYMMDD(new Date()), []);
@@ -184,6 +184,10 @@ export default function HourlyPaymentFilterModal({ isOpen, onClose, initialGroup
       totalSessions,
       sessionDate
     });
+    markReceiptsPrinted(
+      [{ groupId: item.groupId, rowId: item.studentRowId, studentName: item.studentName, paidAmount: item.totalReceived || item.amount }],
+      true
+    );
   };
 
   // Export CSV Report of this specific time window
