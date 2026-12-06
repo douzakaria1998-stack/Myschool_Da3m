@@ -44,7 +44,7 @@ import { rankStudents } from '../utils/studentSearch';
 import StudentPaymentModal from '../components/StudentPaymentModal';
 import SecurityPinModal from '../components/SecurityPinModal';
 import {
-  isGroupToday,
+  isRegularGroupToday,
   getTodayArabicDayName,
   getGroupStatus,
   isGroupActive,
@@ -95,7 +95,7 @@ export default function DashboardPage() {
   const [activePaymentModal, setActivePaymentModal] = useState<{ student: StudentRecord; groupId: string } | null>(null);
 
   const todayDayName = getTodayArabicDayName();
-  const todayGroupsCount = data.groups.filter((g) => isGroupToday(g, data.groupData[g.id])).length;
+  const todayGroupsCount = data.groups.filter((g) => isRegularGroupToday(g, data.groupData[g.id])).length;
   const activeGroupsCount = data.groups.filter((g) => isGroupActive(g, data.groupData[g.id], data.pricingTiers)).length;
   const inactiveGroupsCount = data.groups.length - activeGroupsCount;
 
@@ -109,7 +109,7 @@ export default function DashboardPage() {
 
       if (filterType === 'active') return matchesSearch && isGroupActive(g, data.groupData[g.id], data.pricingTiers);
       if (filterType === 'inactive') return matchesSearch && !isGroupActive(g, data.groupData[g.id], data.pricingTiers);
-      if (filterType === 'today') return matchesSearch && isGroupToday(g, data.groupData[g.id]);
+      if (filterType === 'today') return matchesSearch && isRegularGroupToday(g, data.groupData[g.id]);
       if (filterType === 'regular') return matchesSearch && !g.isVip;
       if (filterType === 'vip') return matchesSearch && g.isVip;
       return matchesSearch;
@@ -908,7 +908,7 @@ export default function DashboardPage() {
           {filteredGroups.map((group) => {
             const groupStats = getGroupStats(group.id);
             const groupInfo = data.groupData[group.id];
-            const isToday = isGroupToday(group, groupInfo);
+            const isToday = isRegularGroupToday(group, groupInfo);
             const statusInfo = getGroupStatus(group, groupInfo, data.pricingTiers);
 
             return (

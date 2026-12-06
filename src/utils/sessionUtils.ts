@@ -300,23 +300,19 @@ export function recalculateSubsequentDates(
   let curDate = new Date(parsedStart);
 
   for (let i = changedIndex + 1; i < result.length; i++) {
-    if (weekdays.length === 1) {
+    let nextDate = new Date(curDate);
+    let found = false;
+    for (let step = 1; step <= 7; step++) {
+      nextDate.setDate(nextDate.getDate() + 1);
+      if (weekdays.includes(nextDate.getDay())) {
+        curDate = nextDate;
+        found = true;
+        break;
+      }
+    }
+    if (!found) {
       curDate = new Date(curDate);
       curDate.setDate(curDate.getDate() + 7);
-    } else {
-      let nextDate = new Date(curDate);
-      let found = false;
-      for (let step = 1; step <= 7; step++) {
-        nextDate.setDate(nextDate.getDate() + 1);
-        if (weekdays.includes(nextDate.getDay())) {
-          curDate = nextDate;
-          found = true;
-          break;
-        }
-      }
-      if (!found) {
-        curDate.setDate(curDate.getDate() + 7);
-      }
     }
     result[i] = formatToYYYYMMDD(curDate);
   }
@@ -478,63 +474,33 @@ export function isSessionDateToday(dateStr: string, today: Date = new Date()): b
   const clean = dateStr.trim().replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d).toString());
   if (!clean) return false;
 
-  // Exact normalized standard YYYY/MM/DD comparison
-  const targetFormatted = formatToYYYYMMDD(clean);
-  const todayFormatted = formatToYYYYMMDD(today);
-  if (targetFormatted && todayFormatted && targetFormatted === todayFormatted) {
-    return true;
-  }
-
   const todayDay = today.getDate();
   const todayMonth = today.getMonth() + 1;
   const todayYear = today.getFullYear();
-  const todayYearShort = todayYear % 100;
 
-  const d2 = todayDay.toString().padStart(2, '0');
-  const m2 = todayMonth.toString().padStart(2, '0');
-  const y4 = todayYear.toString();
-  const y2 = todayYearShort.toString().padStart(2, '0');
-
-  // Direct pattern checks: DD/MM/YYYY, D/M/YYYY, DD-MM-YYYY, YYYY-MM-DD, etc.
-  const matchCandidates = [
-    `${d2}/${m2}/${y4}`,
-    `${todayDay}/${todayMonth}/${y4}`,
-    `${d2}-${m2}-${y4}`,
-    `${todayDay}-${todayMonth}-${y4}`,
-    `${y4}-${m2}-${d2}`,
-    `${y4}/${m2}/${d2}`,
-    `${d2}/${m2}/${y2}`,
-    `${todayDay}/${todayMonth}/${y2}`,
-  ];
-
-  if (matchCandidates.some((c) => clean === c || clean.startsWith(c) || clean.includes(c))) {
-    return true;
+  // Strict anchored check for YYYY/MM/DD or YYYY-MM-DD (prevents substring false positives like "2026/12/26" matching "6/12/26")
+  const ymdMatch = clean.match(/^(\d{4})[./\-](\d{1,2})[./\-](\d{1,2})(?:\s|$)/);
+  if (ymdMatch) {
+    const y = parseInt(ymdMatch[1], 10);
+    const m = parseInt(ymdMatch[2], 10);
+    const d = parseInt(ymdMatch[3], 10);
+    return d === todayDay && m === todayMonth && y === todayYear;
   }
 
-  // Regex check for DD/MM/YYYY or D/M/YYYY
-  const dmyMatch = clean.match(/(\b\d{1,2})[./\-](\d{1,2})[./\-](\d{2,4}\b)/);
+  // Strict anchored check for DD/MM/YYYY, D/M/YYYY, or DD/MM/YY
+  const dmyMatch = clean.match(/^(\d{1,2})[./\-](\d{1,2})[./\-](\d{2,4})(?:\s|$)/);
   if (dmyMatch) {
     const d = parseInt(dmyMatch[1], 10);
     const m = parseInt(dmyMatch[2], 10);
     const y = parseInt(dmyMatch[3], 10);
     const yFull = y < 100 ? (y > 50 ? 1900 + y : 2000 + y) : y;
-    if (d === todayDay && m === todayMonth && yFull === todayYear) {
-      return true;
-    }
+    return d === todayDay && m === todayMonth && yFull === todayYear;
   }
 
-  // Regex check for YYYY-MM-DD
-  const ymdMatch = clean.match(/(\b\d{4})[./\-](\d{1,2})[./\-](\d{1,2}\b)/);
-  if (ymdMatch) {
-    const y = parseInt(ymdMatch[1], 10);
-    const m = parseInt(ymdMatch[2], 10);
-    const d = parseInt(ymdMatch[3], 10);
-    if (d === todayDay && m === todayMonth && y === todayYear) {
-      return true;
-    }
-  }
-
-  return false;
+  // Exact normalized standard YYYY/MM/DD fallback
+  const targetFormatted = formatToYYYYMMDD(clean);
+  const todayFormatted = formatToYYYYMMDD(today);
+  return Boolean(targetFormatted && todayFormatted && targetFormatted === todayFormatted);
 }
 
 /**
@@ -633,6 +599,28 @@ export function isGroupToday(
   }
 
   return false;
+}
+
+/**
+ * Checks whether a group's regular weekly schedule (day1 / day2) is today AND it has an active session today.
+ * Used on /groups and Dashboard "أفواج اليوم" so groups from other weekdays (e.g. Friday/Saturday)
+ * that held a one-off covering session today do not pollute the regular "Today's Groups" view.
+ */
+export function isRegularGroupToday(
+  group: { day1?: string; day2?: string; id?: string; sessionDates?: string[]; status?: 'active' | 'inactive' },
+  groupSheet?: GroupSheet,
+  today: Date = new Date()
+): boolean {
+  if (!group) return false;
+  const todayDow = today.getDay();
+  const d1 = getDayOfWeekFromArabic(group.day1 || groupSheet?.day1 || '');
+  const d2 = getDayOfWeekFromArabic(group.day2 || groupSheet?.day2 || '');
+  if (d1 !== -1 || d2 !== -1) {
+    if (d1 !== todayDow && d2 !== todayDow) {
+      return false;
+    }
+  }
+  return isGroupToday(group, groupSheet, today);
 }
 
 /**

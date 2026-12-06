@@ -28,7 +28,7 @@ import AddGroupModal from '../../components/AddGroupModal';
 import EditGroupModal from '../../components/EditGroupModal';
 import RenewGroupModal from '../../components/RenewGroupModal';
 import {
-  isGroupToday,
+  isRegularGroupToday,
   getTodayArabicDayName,
   formatGroupTime,
   getGroupStatus,
@@ -125,7 +125,7 @@ export default function GroupsPage() {
   }, []);
 
   const todayDayName = getTodayArabicDayName();
-  const todayGroupsCount = data.groups.filter((g) => isGroupToday(g, data.groupData[g.id])).length;
+  const todayGroupsCount = data.groups.filter((g) => isRegularGroupToday(g, data.groupData[g.id])).length;
   const activeGroupsCount = data.groups.filter((g) => isGroupActive(g, data.groupData[g.id], data.pricingTiers)).length;
   const inactiveGroupsCount = data.groups.length - activeGroupsCount;
 
@@ -198,7 +198,7 @@ export default function GroupsPage() {
       // 2. Status Pill match
       if (filterType === 'active' && !isGroupActive(g, data.groupData[g.id], data.pricingTiers)) return false;
       if (filterType === 'inactive' && isGroupActive(g, data.groupData[g.id], data.pricingTiers)) return false;
-      if (filterType === 'today' && !isGroupToday(g, data.groupData[g.id])) return false;
+      if (filterType === 'today' && !isRegularGroupToday(g, data.groupData[g.id])) return false;
       if (filterType === 'regular' && g.isVip) return false;
       if (filterType === 'vip' && !g.isVip) return false;
 
@@ -704,7 +704,7 @@ export default function GroupsPage() {
         {filteredGroups.map((group) => {
           const stats = getGroupStats(group.id);
           const groupSheet = data.groupData[group.id];
-          const isToday = isGroupToday(group, groupSheet);
+          const isToday = isRegularGroupToday(group, groupSheet);
           const statusInfo = getGroupStatus(group, groupSheet, data.pricingTiers);
           const isHighlighted = highlightedGroupId === group.id.toUpperCase();
 
