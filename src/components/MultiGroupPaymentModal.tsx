@@ -113,7 +113,7 @@ export default function MultiGroupPaymentModal({
   // Collect unique students across the center
   const allUniqueStudents = useMemo(() => {
     const studentMap = new Map<string, { name: string; barcode: string; phone: string; groupCount: number; totalDebt: number }>();
-    
+
     Object.entries(data.groupData).forEach(([gid, group]) => {
       (group.students || []).forEach((s) => {
         if (isSummaryRow(s, gid) || !s.name?.trim()) return;
@@ -555,6 +555,18 @@ export default function MultiGroupPaymentModal({
           });
         }
       } else {
+        // Saved without printing -> mark paid enrollments as Not Printed so they appear under Not Printed
+        markReceiptsPrinted(
+          results
+            .filter((r) => r.paidNow > 0)
+            .map((r) => ({
+              groupId: r.groupId,
+              rowId: r.rowId > 0 ? r.rowId : undefined,
+              studentName: selectedStudent.name,
+              barcode: selectedStudent.barcode
+            })),
+          false
+        );
         setIsSaving(false);
         onClose();
       }
@@ -686,16 +698,16 @@ export default function MultiGroupPaymentModal({
               تفاصيل تسديد الأفواج (${recordsToPrint.length} فوج):
             </div>
             ${recordsToPrint
-              .map((rec) => {
-                const g = data.groups.find((grp) => grp.id === rec.groupId);
-                const gSheet = data.groupData[rec.groupId];
-                const sIdx = gSheet ? getDefaultSessionIndex(gSheet, new Date()) : 0;
-                const sTotal = gSheet?.sessionDates?.length || gSheet?.sessionCount || 4;
-                const sDate = gSheet?.sessionDates?.[sIdx] ? formatToYYYYMMDD(gSheet.sessionDates[sIdx]) : '';
-                const amountStr = rec.paidNow > 0
-                  ? `+ ${rec.paidNow.toLocaleString()} دج (الآن)`
-                  : `${rec.totalReceived.toLocaleString()} دج`;
-                return `
+          .map((rec) => {
+            const g = data.groups.find((grp) => grp.id === rec.groupId);
+            const gSheet = data.groupData[rec.groupId];
+            const sIdx = gSheet ? getDefaultSessionIndex(gSheet, new Date()) : 0;
+            const sTotal = gSheet?.sessionDates?.length || gSheet?.sessionCount || 4;
+            const sDate = gSheet?.sessionDates?.[sIdx] ? formatToYYYYMMDD(gSheet.sessionDates[sIdx]) : '';
+            const amountStr = rec.paidNow > 0
+              ? `+ ${rec.paidNow.toLocaleString()} دج (الآن)`
+              : `${rec.totalReceived.toLocaleString()} دج`;
+            return `
                 <div class="group-box">
                   <div class="flex-row bold">
                     <span>${rec.groupId} - ${g?.subject || ''}</span>
@@ -711,8 +723,8 @@ export default function MultiGroupPaymentModal({
                   </div>
                 </div>
               `;
-              })
-              .join('')}
+          })
+          .join('')}
 
             <div class="divider"></div>
             <div class="flex-row bold" style="font-size: 13px; border: 1.5px solid #000; padding: 4px; background: #eee;">
@@ -792,14 +804,14 @@ export default function MultiGroupPaymentModal({
               </thead>
               <tbody>
                 ${recordsToPrint
-                  .map((rec) => {
-                    const g = data.groups.find((grp) => grp.id === rec.groupId);
-                    const gSheet = data.groupData[rec.groupId];
-                    const sIdx = gSheet ? getDefaultSessionIndex(gSheet, new Date()) : 0;
-                    const sTotal = gSheet?.sessionDates?.length || gSheet?.sessionCount || 4;
-                    const sDate = gSheet?.sessionDates?.[sIdx] ? formatToYYYYMMDD(gSheet.sessionDates[sIdx]) : '';
-                    const amountDisplay = rec.paidNow > 0 ? rec.paidNow : rec.totalReceived;
-                    return `
+          .map((rec) => {
+            const g = data.groups.find((grp) => grp.id === rec.groupId);
+            const gSheet = data.groupData[rec.groupId];
+            const sIdx = gSheet ? getDefaultSessionIndex(gSheet, new Date()) : 0;
+            const sTotal = gSheet?.sessionDates?.length || gSheet?.sessionCount || 4;
+            const sDate = gSheet?.sessionDates?.[sIdx] ? formatToYYYYMMDD(gSheet.sessionDates[sIdx]) : '';
+            const amountDisplay = rec.paidNow > 0 ? rec.paidNow : rec.totalReceived;
+            return `
                     <tr>
                       <td style="font-weight: bold; text-align: center;">${rec.groupId}</td>
                       <td>${g?.subject || ''}</td>
@@ -812,8 +824,8 @@ export default function MultiGroupPaymentModal({
                       </td>
                     </tr>
                   `;
-                  })
-                  .join('')}
+          })
+          .join('')}
               </tbody>
             </table>
 
@@ -1367,196 +1379,196 @@ export default function MultiGroupPaymentModal({
                           </div>
                         </div>
 
-                      {/* Current Status info */}
-                      <div style={{ fontSize: '0.74rem', color: '#475569', minWidth: '130px' }}>
-                        <div>الرسوم: <strong>{item.totalFee.toLocaleString()} دج</strong></div>
-                        <div>
-                          الدين الحالي:{' '}
-                          <strong style={{ color: item.currentDebt > 0 ? '#b91c1c' : '#15803d' }}>
-                            {item.currentDebt > 0 ? `${item.currentDebt.toLocaleString()} دج` : 'مسدد بالكامل ✓'}
-                          </strong>
-                        </div>
-                      </div>
-
-                      {/* Payment Input & Quick buttons */}
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                        <div style={{ position: 'relative' }}>
-                          <input
-                            type="number"
-                            value={item.payingNow}
-                            onChange={(e) => handlePaymentChange(item.groupId, e.target.value)}
-                            disabled={!item.isSelected}
-                            placeholder="0"
-                            className="m3-input"
-                            style={{
-                              width: '95px',
-                              height: '28px',
-                              fontWeight: 900,
-                              fontSize: '0.88rem',
-                              padding: '2px 6px',
-                              textAlign: 'center',
-                              color: item.isSelected && payNum > 0 ? '#15803d' : '#64748b',
-                              borderColor: item.isSelected && payNum > 0 ? '#15803d' : undefined,
-                              opacity: item.isSelected ? 1 : 0.5
-                            }}
-                          />
-                          <span style={{ position: 'absolute', left: '6px', top: '50%', transform: 'translateY(-50%)', fontSize: '0.7rem', color: '#64748b', pointerEvents: 'none' }}>
-                            دج
-                          </span>
+                        {/* Current Status info */}
+                        <div style={{ fontSize: '0.74rem', color: '#475569', minWidth: '130px' }}>
+                          <div>الرسوم: <strong>{item.totalFee.toLocaleString()} دج</strong></div>
+                          <div>
+                            الدين الحالي:{' '}
+                            <strong style={{ color: item.currentDebt > 0 ? '#b91c1c' : '#15803d' }}>
+                              {item.currentDebt > 0 ? `${item.currentDebt.toLocaleString()} دج` : 'مسدد بالكامل ✓'}
+                            </strong>
+                          </div>
                         </div>
 
-                        {/* Quick fill buttons */}
-                        {item.isSelected && (
-                          <div style={{ display: 'flex', gap: '3px' }}>
-                            {item.currentDebt > 0 && (
+                        {/* Payment Input & Quick buttons */}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                          <div style={{ position: 'relative' }}>
+                            <input
+                              type="number"
+                              value={item.payingNow}
+                              onChange={(e) => handlePaymentChange(item.groupId, e.target.value)}
+                              disabled={!item.isSelected}
+                              placeholder="0"
+                              className="m3-input"
+                              style={{
+                                width: '95px',
+                                height: '28px',
+                                fontWeight: 900,
+                                fontSize: '0.88rem',
+                                padding: '2px 6px',
+                                textAlign: 'center',
+                                color: item.isSelected && payNum > 0 ? '#15803d' : '#64748b',
+                                borderColor: item.isSelected && payNum > 0 ? '#15803d' : undefined,
+                                opacity: item.isSelected ? 1 : 0.5
+                              }}
+                            />
+                            <span style={{ position: 'absolute', left: '6px', top: '50%', transform: 'translateY(-50%)', fontSize: '0.7rem', color: '#64748b', pointerEvents: 'none' }}>
+                              دج
+                            </span>
+                          </div>
+
+                          {/* Quick fill buttons */}
+                          {item.isSelected && (
+                            <div style={{ display: 'flex', gap: '3px' }}>
+                              {item.currentDebt > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleQuickFill(item.groupId, item.currentDebt)}
+                                  className="m3-btn m3-btn-outlined"
+                                  style={{ fontSize: '0.68rem', padding: '2px 5px', height: '24px', fontWeight: 700 }}
+                                  title="تسديد كامل الدين المتبقي"
+                                >
+                                  كامل الدين
+                                </button>
+                              )}
                               <button
                                 type="button"
-                                onClick={() => handleQuickFill(item.groupId, item.currentDebt)}
+                                onClick={() => {
+                                  const sCount = data.groupData[item.groupId]?.sessionDates?.length || data.groupData[item.groupId]?.sessionCount || 4;
+                                  handleQuickFill(item.groupId, Math.round(item.totalFee / sCount));
+                                }}
                                 className="m3-btn m3-btn-outlined"
                                 style={{ fontSize: '0.68rem', padding: '2px 5px', height: '24px', fontWeight: 700 }}
-                                title="تسديد كامل الدين المتبقي"
+                                title="تسديد حصة واحدة"
                               >
-                                كامل الدين
+                                حصة
                               </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const sCount = data.groupData[item.groupId]?.sessionDates?.length || data.groupData[item.groupId]?.sessionCount || 4;
-                                handleQuickFill(item.groupId, Math.round(item.totalFee / sCount));
-                              }}
-                              className="m3-btn m3-btn-outlined"
-                              style={{ fontSize: '0.68rem', padding: '2px 5px', height: '24px', fontWeight: 700 }}
-                              title="تسديد حصة واحدة"
-                            >
-                              حصة
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleQuickFill(item.groupId, 0)}
-                              className="m3-btn m3-btn-text"
-                              style={{ fontSize: '0.68rem', padding: '2px 5px', height: '24px', color: '#64748b' }}
-                              title="تفريغ المبلغ"
-                            >
-                              تفريغ
-                            </button>
+                              <button
+                                type="button"
+                                onClick={() => handleQuickFill(item.groupId, 0)}
+                                className="m3-btn m3-btn-text"
+                                style={{ fontSize: '0.68rem', padding: '2px 5px', height: '24px', color: '#64748b' }}
+                                title="تفريغ المبلغ"
+                              >
+                                تفريغ
+                              </button>
+                            </div>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (editingDiscountGroupId === item.groupId) {
+                                setEditingDiscountGroupId(null);
+                              } else {
+                                setEditingDiscountGroupId(item.groupId);
+                                setDraftDiscount({
+                                  discount: item.discount || '1',
+                                  customDiscountFee: item.customDiscountFee,
+                                  discountDuration: item.discountDuration || 'only_this_id'
+                                });
+                              }
+                            }}
+                            className="m3-btn m3-btn-outlined"
+                            style={{
+                              fontSize: '0.68rem',
+                              padding: '2px 6px',
+                              height: '24px',
+                              fontWeight: 800,
+                              borderColor: item.discount && item.discount !== '1' ? '#7c3aed' : '#cbd5e1',
+                              color: item.discount && item.discount !== '1' ? '#7c3aed' : '#475569',
+                              backgroundColor: item.discount && item.discount !== '1' ? '#f5f3ff' : 'transparent'
+                            }}
+                            title={
+                              item.discount && item.discount !== '1'
+                                ? formatDiscountLabel(item.discount, item.customDiscountFee, item.discountDuration)
+                                : 'إضافة أو تعديل تخفيض التلميذ'
+                            }
+                          >
+                            {item.discount && item.discount !== '1' ? 'تعديل التخفيض ★' : 'تخفيض'}
+                          </button>
+                        </div>
+
+                        {editingDiscountGroupId === item.groupId && selectedStudent && (
+                          <div
+                            style={{
+                              width: '100%',
+                              marginTop: '6px',
+                              padding: '8px 10px',
+                              backgroundColor: '#f5f3ff',
+                              border: '1px solid #ddd6fe',
+                              borderRadius: '8px',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: '8px'
+                            }}
+                          >
+                            <div style={{ fontSize: '0.74rem', fontWeight: 800, color: '#5b21b6' }}>
+                              تحديد التخفيض ومدة الصلاحية ({item.groupId} - {item.subject}):
+                            </div>
+                            <DiscountEditorControl
+                              compact
+                              discount={draftDiscount.discount}
+                              customDiscountFee={draftDiscount.customDiscountFee}
+                              discountDuration={draftDiscount.discountDuration}
+                              baseGroupPrice={
+                                data.groupData[item.groupId]?.studentFee || (item.isVip ? 10000 : 2500)
+                              }
+                              onChange={setDraftDiscount}
+                            />
+                            <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                              <button
+                                type="button"
+                                onClick={() => setEditingDiscountGroupId(null)}
+                                className="m3-btn m3-btn-text"
+                                style={{ fontSize: '0.72rem', padding: '3px 8px', height: '26px' }}
+                              >
+                                إلغاء
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const targetIds = displayedGroups.filter((g) => g.isSelected).map((g) => g.groupId);
+                                  const ids = targetIds.length > 0 ? targetIds : [item.groupId];
+                                  applyStudentDiscount(
+                                    { name: selectedStudent.name, barcode: selectedStudent.barcode },
+                                    ids,
+                                    draftDiscount.discount,
+                                    draftDiscount.customDiscountFee,
+                                    draftDiscount.discountDuration
+                                  );
+                                  setEditingDiscountGroupId(null);
+                                  setTimeout(() => handleSelectStudent(selectedStudent), 30);
+                                }}
+                                className="m3-btn m3-btn-tonal"
+                                style={{ fontSize: '0.72rem', padding: '3px 10px', height: '26px', fontWeight: 800 }}
+                              >
+                                تطبيق على كل الأفواج المحددة
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  applyStudentDiscount(
+                                    { name: selectedStudent.name, barcode: selectedStudent.barcode },
+                                    [item.groupId],
+                                    draftDiscount.discount,
+                                    draftDiscount.customDiscountFee,
+                                    draftDiscount.discountDuration
+                                  );
+                                  setEditingDiscountGroupId(null);
+                                  setTimeout(() => handleSelectStudent(selectedStudent), 30);
+                                }}
+                                className="m3-btn m3-btn-primary"
+                                style={{ fontSize: '0.72rem', padding: '3px 10px', height: '26px', fontWeight: 800 }}
+                              >
+                                حفظ لهذا الفوج
+                              </button>
+                            </div>
                           </div>
                         )}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (editingDiscountGroupId === item.groupId) {
-                              setEditingDiscountGroupId(null);
-                            } else {
-                              setEditingDiscountGroupId(item.groupId);
-                              setDraftDiscount({
-                                discount: item.discount || '1',
-                                customDiscountFee: item.customDiscountFee,
-                                discountDuration: item.discountDuration || 'only_this_id'
-                              });
-                            }
-                          }}
-                          className="m3-btn m3-btn-outlined"
-                          style={{
-                            fontSize: '0.68rem',
-                            padding: '2px 6px',
-                            height: '24px',
-                            fontWeight: 800,
-                            borderColor: item.discount && item.discount !== '1' ? '#7c3aed' : '#cbd5e1',
-                            color: item.discount && item.discount !== '1' ? '#7c3aed' : '#475569',
-                            backgroundColor: item.discount && item.discount !== '1' ? '#f5f3ff' : 'transparent'
-                          }}
-                          title={
-                            item.discount && item.discount !== '1'
-                              ? formatDiscountLabel(item.discount, item.customDiscountFee, item.discountDuration)
-                              : 'إضافة أو تعديل تخفيض التلميذ'
-                          }
-                        >
-                          {item.discount && item.discount !== '1' ? 'تعديل التخفيض ★' : 'تخفيض'}
-                        </button>
                       </div>
-
-                      {editingDiscountGroupId === item.groupId && selectedStudent && (
-                        <div
-                          style={{
-                            width: '100%',
-                            marginTop: '6px',
-                            padding: '8px 10px',
-                            backgroundColor: '#f5f3ff',
-                            border: '1px solid #ddd6fe',
-                            borderRadius: '8px',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: '8px'
-                          }}
-                        >
-                          <div style={{ fontSize: '0.74rem', fontWeight: 800, color: '#5b21b6' }}>
-                            تحديد التخفيض ومدة الصلاحية ({item.groupId} - {item.subject}):
-                          </div>
-                          <DiscountEditorControl
-                            compact
-                            discount={draftDiscount.discount}
-                            customDiscountFee={draftDiscount.customDiscountFee}
-                            discountDuration={draftDiscount.discountDuration}
-                            baseGroupPrice={
-                              data.groupData[item.groupId]?.studentFee || (item.isVip ? 10000 : 2500)
-                            }
-                            onChange={setDraftDiscount}
-                          />
-                          <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-                            <button
-                              type="button"
-                              onClick={() => setEditingDiscountGroupId(null)}
-                              className="m3-btn m3-btn-text"
-                              style={{ fontSize: '0.72rem', padding: '3px 8px', height: '26px' }}
-                            >
-                              إلغاء
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const targetIds = displayedGroups.filter((g) => g.isSelected).map((g) => g.groupId);
-                                const ids = targetIds.length > 0 ? targetIds : [item.groupId];
-                                applyStudentDiscount(
-                                  { name: selectedStudent.name, barcode: selectedStudent.barcode },
-                                  ids,
-                                  draftDiscount.discount,
-                                  draftDiscount.customDiscountFee,
-                                  draftDiscount.discountDuration
-                                );
-                                setEditingDiscountGroupId(null);
-                                setTimeout(() => handleSelectStudent(selectedStudent), 30);
-                              }}
-                              className="m3-btn m3-btn-tonal"
-                              style={{ fontSize: '0.72rem', padding: '3px 10px', height: '26px', fontWeight: 800 }}
-                            >
-                              تطبيق على كل الأفواج المحددة
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                applyStudentDiscount(
-                                  { name: selectedStudent.name, barcode: selectedStudent.barcode },
-                                  [item.groupId],
-                                  draftDiscount.discount,
-                                  draftDiscount.customDiscountFee,
-                                  draftDiscount.discountDuration
-                                );
-                                setEditingDiscountGroupId(null);
-                                setTimeout(() => handleSelectStudent(selectedStudent), 30);
-                              }}
-                              className="m3-btn m3-btn-primary"
-                              style={{ fontSize: '0.72rem', padding: '3px 10px', height: '26px', fontWeight: 800 }}
-                            >
-                              حفظ لهذا الفوج
-                            </button>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
+                    );
+                  })}
+                </div>
               )}
 
               {/* Add Additional Group Section */}

@@ -1424,21 +1424,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      if (resolvedRowId <= 0) return;
-      const key = `${gid}_${resolvedRowId}`;
+      if (resolvedRowId <= 0 && !entry.studentName) return;
       const paidAmt =
         typeof entry.paidAmount === 'number' && entry.paidAmount > 0
           ? entry.paidAmount
           : matchedStudent?.totalReceived || 0;
 
-      nextPrinted[key] = {
+      const statusPayload = {
         printed,
         updatedAt: now,
         printedAtStr: printed ? nowStr : undefined,
         paidAmountAtPrint: printed ? paidAmt : undefined
       };
+
+      if (resolvedRowId > 0) {
+        nextPrinted[`${gid}_${resolvedRowId}`] = statusPayload;
+      }
+      const normStudentName = normalizeArabicName(matchedStudent?.name || entry.studentName || '');
+      if (normStudentName) {
+        nextPrinted[`${gid}_NAME_${normStudentName}`] = statusPayload;
+      }
       hasChanges = true;
-      if (printed) {
+      if (printed && resolvedRowId > 0) {
         settledPairs.push({ groupId: gid, rowId: resolvedRowId });
       }
     });
@@ -2246,6 +2253,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const stampedData: CenterData = {
       ...autoRenewedData,
       paymentTransactions: autoRenewedData.paymentTransactions || dataRef.current.paymentTransactions || [],
+      printedReceipts: autoRenewedData.printedReceipts || dataRef.current.printedReceipts || {},
       deletedStudents: autoRenewedData.deletedStudents || dataRef.current.deletedStudents || [],
       deletedGroups: autoRenewedData.deletedGroups || dataRef.current.deletedGroups || [],
       _last_modified_at: now,

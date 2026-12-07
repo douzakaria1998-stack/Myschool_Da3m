@@ -210,7 +210,14 @@ export default function PaymentsPage() {
 
         // Printed status check
         const inQueue = queuedKeys.has(rowKey);
-        const printedEntry = printedMap[rowKey];
+        const byRow = printedMap[rowKey];
+        const byName = printedMap[`${cleanGid}_NAME_${normalizeArabicName(calculated.name)}`];
+        const printedEntry =
+          byRow && byName
+            ? (byRow.updatedAt || 0) >= (byName.updatedAt || 0)
+              ? byRow
+              : byName
+            : byRow || byName;
         const isPrinted = Boolean(
           !inQueue &&
             printedEntry?.printed &&

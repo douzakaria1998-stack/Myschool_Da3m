@@ -2020,8 +2020,9 @@ export default function BarcodeScannerModal({ initialGroupId, onClose, isScreen 
 
     if (printNow) {
       printSingleThermalReceipt(receiptData);
-      markReceiptsPrinted([{ groupId, rowId: student.rowId, paidAmount: totalPaid }], true);
+      markReceiptsPrinted([{ groupId, rowId: student.rowId, studentName: student.name, paidAmount: totalPaid }], true);
     } else {
+      markReceiptsPrinted([{ groupId, rowId: student.rowId, studentName: student.name }], false);
       addToPrintQueue({
         id: `queue-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
         receiptNo,
@@ -2211,8 +2212,9 @@ export default function BarcodeScannerModal({ initialGroupId, onClose, isScreen 
 
     if (printImmediately) {
       printSingleThermalReceipt(receiptData);
-      markReceiptsPrinted([{ groupId, rowId: student.rowId, paidAmount: totalPaid }], true);
+      markReceiptsPrinted([{ groupId, rowId: student.rowId, studentName: student.name, paidAmount: totalPaid }], true);
     } else {
+      markReceiptsPrinted([{ groupId, rowId: student.rowId, studentName: student.name }], false);
       addToPrintQueue({
         id: `queue-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
         receiptNo,

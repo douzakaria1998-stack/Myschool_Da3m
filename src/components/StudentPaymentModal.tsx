@@ -88,8 +88,11 @@ export default function StudentPaymentModal({ groupId, student, onClose }: Props
       return;
     }
 
-    // Save payments and discount atomically
+    // Save payments and discount atomically (without printing)
     updateStudentFullFinances(groupId, student.rowId, payments, discount, customDiscountFee, discountDuration);
+    if (livePreview.totalReceived > initialTotalPaid) {
+      markReceiptsPrinted([{ groupId, rowId: student.rowId, studentName: student.name }], false);
+    }
     onClose();
   };
 
