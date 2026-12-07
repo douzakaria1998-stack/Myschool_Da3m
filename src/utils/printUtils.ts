@@ -26,6 +26,7 @@ export interface ThermalReceiptData {
 }
 
 export function generateReceiptHtml(receipt: ThermalReceiptData): string {
+  const remainingDebt = receipt.balance < 0 ? Math.abs(receipt.balance) : 0;
   return `
     <div class="receipt-container">
       <div class="center" style="margin-bottom: 6px;">
@@ -41,12 +42,12 @@ export function generateReceiptHtml(receipt: ThermalReceiptData): string {
       </div>
       <div class="divider"></div>
       <div class="flex-row">
-        <span>الفوج: <strong>${receipt.groupId}</strong></span>
-        <span>المادة: <strong>${receipt.subject}</strong></span>
+        <span>الفوج: <strong class="bold">${receipt.groupId}</strong></span>
+        <span>المادة: <strong class="bold">${receipt.subject}</strong></span>
       </div>
-      <div>الأستاذ: <strong>${receipt.teacherName || '—'}</strong></div>
-      ${receipt.sessionNumber ? `<div class="flex-row"><span>الحصة: <strong>الحصة ${receipt.sessionNumber}${receipt.totalSessions ? ` من ${receipt.totalSessions}` : ''}</strong></span>${receipt.sessionDate ? `<span style="font-size: 11px;">(${receipt.sessionDate})</span>` : ''}</div>` : ''}
-      ${receipt.isCover ? `<div style="color: #b45309; font-weight: bold; font-size: 11px; margin-top: 2px;">★ حصة تعويض (الفوج الأصلي: ${receipt.originalGroup || '—'})</div>` : ''}
+      <div>الأستاذ: <strong class="bold">${receipt.teacherName || '—'}</strong></div>
+      ${receipt.sessionNumber ? `<div class="flex-row"><span>الحصة: <strong class="bold">الحصة ${receipt.sessionNumber}${receipt.totalSessions ? ` من ${receipt.totalSessions}` : ''}</strong></span>${receipt.sessionDate ? `<span style="font-size: 11px;">(${receipt.sessionDate})</span>` : ''}</div>` : ''}
+      ${receipt.isCover ? `<div style="color: #000; font-weight: 900; font-size: 11px; margin-top: 2px;">★ حصة تعويض (الفوج الأصلي: ${receipt.originalGroup || '—'})</div>` : ''}
       <div class="divider"></div>
       <div class="flex-row">
         <span>التلميذ:</span>
@@ -55,21 +56,17 @@ export function generateReceiptHtml(receipt: ThermalReceiptData): string {
       ${receipt.studentPhone ? `<div class="flex-row" style="font-size: 10px;"><span>الهاتف:</span><span>${receipt.studentPhone}</span></div>` : ''}
       <div class="divider"></div>
       <div class="flex-row">
-        <span>المبلغ المطلوب (الدورة):</span>
-        <span>${receipt.totalFee.toLocaleString()} دج</span>
+        <span>المبلغ الإجمالي (الدورة):</span>
+        <span>${receipt.totalFee} دج</span>
       </div>
-      <div class="flex-row bold" style="font-size: 12px; color: #000;">
-        <span>المبلغ المسدد الآن:</span>
-        <span style="font-size: 13px;">${receipt.amount.toLocaleString()} دج</span>
-      </div>
-      <div class="flex-row" style="font-size: 11px;">
-        <span>إجمالي المسدد:</span>
-        <span>${receipt.totalPaid.toLocaleString()} دج</span>
+      <div class="flex-row bold" style="font-size: 12px;">
+        <span>مجموع المسدد:</span>
+        <span>${receipt.totalPaid} دج</span>
       </div>
       <div class="divider"></div>
       <div class="flex-row bold" style="font-size: 12px;">
         <span>الوضعية:</span>
-        <span>${receipt.balance < 0 ? `متبقي (دين): ${Math.abs(receipt.balance).toLocaleString()} دج` : 'مسدد بالكامل ✓'}</span>
+        <span>${remainingDebt > 0 ? `متبقي: ${remainingDebt} دج` : 'مسدد بالكامل ✓'}</span>
       </div>
       <div class="barcode">*${receipt.receiptNo}*</div>
       <div class="center" style="font-size: 9px; line-height: 1.3;">
@@ -81,6 +78,33 @@ export function generateReceiptHtml(receipt: ThermalReceiptData): string {
   `;
 }
 
+const THERMAL_RECEIPT_BASE_STYLES = `
+  @page { size: 80mm auto; margin: 0mm !important; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    font-family: 'Courier New', 'Cairo', Tahoma, Arial, sans-serif;
+    width: 100% !important;
+    max-width: 80mm !important;
+    margin: 0 auto !important;
+    padding: 8px 4px 16px 4px !important;
+    font-size: 12px;
+    line-height: 1.4;
+    text-align: right;
+    direction: rtl;
+    background: #fff;
+    color: #000;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .receipt-container { width: 100%; }
+  .center { text-align: center; }
+  strong, .bold { font-weight: 900; color: #000; }
+  .divider { width: 100%; border-top: 1.5px dashed #000; margin: 5px 0; }
+  .flex-row { width: 100%; display: flex; justify-content: space-between; align-items: center; margin: 2px 0; font-size: 12px; }
+  .barcode { font-family: monospace; letter-spacing: 2px; text-align: center; margin: 6px 0 2px; font-weight: 900; font-size: 12px; }
+  .cut-line { text-align: center; font-size: 10px; font-weight: bold; color: #222; margin-top: 10px; }
+`;
+
 export function buildThermalReceiptDocumentHtml(receipt: ThermalReceiptData, title: string): string {
   const receiptHtml = generateReceiptHtml(receipt);
   return `
@@ -90,34 +114,42 @@ export function buildThermalReceiptDocumentHtml(receipt: ThermalReceiptData, tit
         <meta charset="utf-8" />
         <title>${title}</title>
         <style>
-          @page { size: 80mm auto; margin: 0mm !important; }
-          * { box-sizing: border-box; margin: 0; padding: 0; }
-          html, body {
-            font-family: 'Courier New', 'Cairo', Tahoma, Arial, sans-serif;
-            width: 100% !important;
-            max-width: 80mm !important;
-            margin: 0 auto !important;
-            padding: 8px 4px 16px 4px !important;
-            font-size: 12px;
-            line-height: 1.4;
-            text-align: right;
-            direction: rtl;
-            background: #fff;
-            color: #000;
-            -webkit-print-color-adjust: exact;
-            print-color-adjust: exact;
-          }
-          .receipt-container { width: 100%; }
-          .center { text-align: center; }
-          .bold { font-weight: 900; }
-          .divider { width: 100%; border-top: 1.5px dashed #000; margin: 5px 0; }
-          .flex-row { width: 100%; display: flex; justify-content: space-between; align-items: center; margin: 2px 0; font-size: 12px; }
-          .barcode { font-family: monospace; letter-spacing: 2px; text-align: center; margin: 6px 0 2px; font-weight: bold; font-size: 12px; }
-          .cut-line { text-align: center; font-size: 10px; font-weight: bold; color: #222; margin-top: 10px; }
+          ${THERMAL_RECEIPT_BASE_STYLES}
         </style>
       </head>
       <body>
         ${receiptHtml}
+      </body>
+    </html>
+  `;
+}
+
+export function buildThermalBatchDocumentHtml(receipts: ThermalReceiptData[], title: string): string {
+  if (receipts.length === 1) {
+    return buildThermalReceiptDocumentHtml(receipts[0], title);
+  }
+  const bodyHtml = receipts
+    .map(
+      (r, idx) => `
+      <div style="${idx > 0 ? 'page-break-before: always; break-before: page; margin-top: 20px;' : ''}">
+        ${generateReceiptHtml(r)}
+      </div>
+    `
+    )
+    .join('');
+
+  return `
+    <!DOCTYPE html>
+    <html dir="rtl" lang="ar">
+      <head>
+        <meta charset="utf-8" />
+        <title>${title}</title>
+        <style>
+          ${THERMAL_RECEIPT_BASE_STYLES}
+        </style>
+      </head>
+      <body>
+        ${bodyHtml}
       </body>
     </html>
   `;
@@ -278,51 +310,6 @@ export function printBatchThermalReceipts(receipts: ThermalReceiptData[]) {
   });
   saveBatchReceiptsPdfToServer(batchSaveItems);
 
-  const bodyHtml = receipts
-    .map((r, idx) => `
-      <div style="${idx > 0 ? 'page-break-before: always; break-before: page; margin-top: 20px;' : ''}">
-        ${generateReceiptHtml(r)}
-      </div>
-    `)
-    .join('');
-
-  const batchDocHtml = `
-    <!DOCTYPE html>
-    <html dir="rtl" lang="ar">
-      <head>
-        <meta charset="utf-8" />
-        <title>${batchTitle}</title>
-        <style>
-          @page { size: 80mm auto; margin: 0mm !important; }
-          * { box-sizing: border-box; margin: 0; padding: 0; }
-          html, body {
-            font-family: 'Courier New', 'Cairo', Tahoma, Arial, sans-serif;
-            width: 100% !important;
-            max-width: 80mm !important;
-            margin: 0 auto !important;
-            padding: 8px 4px 16px 4px !important;
-            font-size: 12px;
-            line-height: 1.4;
-            text-align: right;
-            direction: rtl;
-            background: #fff;
-            color: #000;
-            -webkit-print-color-adjust: exact;
-            print-color-adjust: exact;
-          }
-          .center { text-align: center; }
-          .bold { font-weight: 900; }
-          .divider { width: 100%; border-top: 1.5px dashed #000; margin: 5px 0; }
-          .flex-row { width: 100%; display: flex; justify-content: space-between; align-items: center; margin: 2px 0; font-size: 12px; }
-          .barcode { font-family: monospace; letter-spacing: 2px; text-align: center; margin: 6px 0 2px; font-weight: bold; font-size: 12px; }
-          .cut-line { text-align: center; font-size: 10px; font-weight: bold; color: #222; margin-top: 10px; }
-        </style>
-      </head>
-      <body>
-        ${bodyHtml}
-      </body>
-    </html>
-  `;
-
+  const batchDocHtml = buildThermalBatchDocumentHtml(receipts, batchTitle);
   printHtmlSafely(batchDocHtml, batchTitle);
 }

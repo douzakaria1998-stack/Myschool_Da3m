@@ -24,8 +24,8 @@ import { isSummaryRow, isVipGroupId, normalizeSubjectName, getDefaultSessionInde
 import { playSuccessChime } from '../utils/soundUtils';
 import { sanitizePrintTitle } from '../utils/printTitleUtils';
 import { normalizeScannedBarcode } from '../utils/barcodeUtils';
-import { saveReceiptPdfToServer } from '../utils/receiptSaveUtils';
-import { printHtmlSafely } from '../utils/printUtils';
+import { saveReceiptPdfToServer, saveBatchReceiptsPdfToServer } from '../utils/receiptSaveUtils';
+import { printHtmlSafely, ThermalReceiptData, buildThermalReceiptDocumentHtml, buildThermalBatchDocumentHtml } from '../utils/printUtils';
 import { DiscountType, DiscountDuration } from '../types';
 import DiscountEditorControl, { formatDiscountLabel } from './DiscountEditorControl';
 
@@ -638,126 +638,76 @@ export default function MultiGroupPaymentModal({
     const grandTotalDebt = recordsToPrint.reduce((s, r) => s + r.debt, 0);
 
     if (receiptFormat === 'thermal') {
-      // 80mm Thermal Combined Receipt
-      const thermalDocHtml = `
-        <!DOCTYPE html>
-        <html dir="rtl" lang="ar">
-          <head>
-            <meta charset="utf-8" />
-            <title>${printDocTitle}</title>
-            <style>
-              @page { size: 80mm auto; margin: 0mm !important; }
-              * { box-sizing: border-box; margin: 0; padding: 0; }
-              html, body {
-                font-family: 'Courier New', 'Cairo', Tahoma, sans-serif;
-                width: 100% !important;
-                max-width: 80mm !important;
-                margin: 0 auto !important;
-                padding: 6px 4px 14px 4px !important;
-                font-size: 11px;
-                line-height: 1.35;
-                text-align: right;
-                direction: rtl;
-                background: #fff;
-                color: #000;
-                -webkit-print-color-adjust: exact;
-                print-color-adjust: exact;
-              }
-              .center { text-align: center; }
-              .bold { font-weight: 900; }
-              .divider { width: 100%; border-top: 1.5px dashed #000; margin: 5px 0; }
-              .flex-row { width: 100%; display: flex; justify-content: space-between; align-items: center; margin: 2px 0; font-size: 11px; }
-              .group-box { border: 1px solid #000; padding: 4px; margin: 4px 0; border-radius: 3px; font-size: 10px; }
-              .barcode { font-family: monospace; letter-spacing: 2px; text-align: center; margin: 6px 0 2px; font-weight: bold; font-size: 11px; }
-            </style>
-          </head>
-          <body>
-            <div class="center" style="margin-bottom: 4px;">
-              <img src="${window.location.origin}/logo.svg" alt="شعار المؤسسة" style="height: 34px; max-width: 60mm; object-fit: contain; display: block; margin: 0 auto; filter: grayscale(100%);" />
-            </div>
-            <div class="center bold" style="font-size: 13px;">${data.centerName}</div>
-            <div class="center" style="font-size: 9px;">${data.cycle} | ${data.academicYear}</div>
-            <div class="divider"></div>
-            
-            <div class="center bold" style="font-size: 12px;">وصل تسديد مالي موحد</div>
-            <div class="flex-row" style="font-size: 10px;">
-              <span>رقم الوصل: #${receiptNo}</span>
-              <span>${printDate} ${printTime}</span>
-            </div>
-            <div class="divider"></div>
+      // Standard Reference 80mm Thermal Receipt (one crisp, bold reference receipt per group)
+      const folderDate = new Date().toISOString().slice(0, 10);
+      const thermalReceipts: ThermalReceiptData[] = recordsToPrint.map((rec) => {
+        const g = data.groups.find((grp) => grp.id === rec.groupId);
+        const gSheet = data.groupData[rec.groupId];
+        const matchedStu = gSheet?.students?.find(
+          (s) =>
+            (rec.rowId > 0 && s.rowId === rec.rowId) ||
+            (selectedStudent.barcode && s.barcode && s.barcode.toUpperCase() === selectedStudent.barcode.toUpperCase()) ||
+            normalizeArabicName(s.name) === normalizeArabicName(selectedStudent.name)
+        );
+        const resolvedRowId = rec.rowId > 0 ? rec.rowId : matchedStu?.rowId || 1;
+        const groupReceiptNo = `${rec.groupId}-${resolvedRowId.toString().padStart(3, '0')}`;
+        const sIdx =
+          typeof rec.sessionIndex === 'number'
+            ? rec.sessionIndex
+            : resolvePaymentSessionIndex(gSheet, matchedStu, new Date());
+        const sTotal = gSheet?.sessionDates?.length || gSheet?.sessionCount || 4;
+        const sDate = gSheet?.sessionDates?.[sIdx] ? formatToYYYYMMDD(gSheet.sessionDates[sIdx]) : '';
+        const effectiveTotalPaid = rec.rowId > 0 ? rec.totalReceived : rec.totalReceived + rec.paidNow;
 
-            <div class="flex-row">
-              <span>التلميذ:</span>
-              <span class="bold" style="font-size: 12px;">${selectedStudent.name}</span>
-            </div>
-            ${selectedStudent.barcode ? `<div class="flex-row"><span>رقم الباركود:</span><span class="bold">${selectedStudent.barcode}</span></div>` : ''}
-            ${selectedStudent.phone ? `<div class="flex-row"><span>الهاتف:</span><span>${selectedStudent.phone}</span></div>` : ''}
-            <div class="divider"></div>
-
-            <div class="bold" style="margin-bottom: 3px;">
-              تفاصيل تسديد الأفواج (${recordsToPrint.length} فوج):
-            </div>
-            ${recordsToPrint
-          .map((rec) => {
-            const g = data.groups.find((grp) => grp.id === rec.groupId);
-            const gSheet = data.groupData[rec.groupId];
-            const matchedStu = gSheet?.students?.find(
-              (s) =>
-                (rec.rowId > 0 && s.rowId === rec.rowId) ||
-                (selectedStudent.barcode && s.barcode && s.barcode.toUpperCase() === selectedStudent.barcode.toUpperCase()) ||
-                normalizeArabicName(s.name) === normalizeArabicName(selectedStudent.name)
-            );
-            const sIdx =
-              typeof rec.sessionIndex === 'number'
-                ? rec.sessionIndex
-                : resolvePaymentSessionIndex(gSheet, matchedStu, new Date());
-            const sTotal = gSheet?.sessionDates?.length || gSheet?.sessionCount || 4;
-            const sDate = gSheet?.sessionDates?.[sIdx] ? formatToYYYYMMDD(gSheet.sessionDates[sIdx]) : '';
-            const amountStr = rec.paidNow > 0
-              ? `+ ${rec.paidNow.toLocaleString()} دج (الآن)`
-              : `${rec.totalReceived.toLocaleString()} دج`;
-            return `
-                <div class="group-box">
-                  <div class="flex-row bold">
-                    <span>${rec.groupId} - ${g?.subject || ''}</span>
-                    <span>${amountStr}</span>
-                  </div>
-                  <div class="flex-row" style="color: #333; font-size: 9px;">
-                    <span>الأستاذ: ${g?.teacherName || ''}</span>
-                    <span>الحصة ${sIdx + 1} من ${sTotal}${sDate ? ` (${sDate})` : ''}</span>
-                  </div>
-                  <div class="flex-row" style="color: #333; font-size: 9px;">
-                    <span>الوضعية:</span>
-                    <span>${rec.debt > 0 ? `متبقي دين: ${rec.debt.toLocaleString()} دج` : 'مسدد بالكامل ✓'}</span>
-                  </div>
-                </div>
-              `;
-          })
-          .join('')}
-
-            <div class="divider"></div>
-            <div class="flex-row bold" style="font-size: 13px; border: 1.5px solid #000; padding: 4px; background: #eee;">
-              <span>${grandTotalPaidNow > 0 ? 'المجموع المسدد الآن:' : 'إجمالي المبالغ المسددة:'}</span>
-              <span>${(grandTotalPaidNow > 0 ? grandTotalPaidNow : grandTotalReceived).toLocaleString()} دج</span>
-            </div>
-            <div class="flex-row bold" style="font-size: 11px; margin-top: 3px;">
-              <span>إجمالي المتبقي كدين:</span>
-              <span>${grandTotalDebt > 0 ? grandTotalDebt.toLocaleString() + ' دج' : 'مسدد بالكامل ✓'}</span>
-            </div>
-
-            <div class="barcode">*${selectedStudent.barcode || receiptNo}*</div>
-            <div class="center" style="font-size: 9px; margin-top: 4px;">شكراً لثقتكم بمؤسستنا - بالتوفيق والنجاح</div>
-          </body>
-        </html>
-      `;
-
-      // Auto-save Thermal PDF (on local desktop host only)
-      saveReceiptPdfToServer({
-        html: thermalDocHtml,
-        filename: `وصل_موحد_${selectedStudent.name}_${receiptNo}`,
-        folderDate: new Date().toISOString().slice(0, 10),
+        return {
+          receiptNo: groupReceiptNo,
+          centerName: data.centerName || 'مؤسسة دعم',
+          cycle: data.cycle || '',
+          academicYear: data.academicYear || '',
+          date: printDate,
+          time: printTime,
+          studentName: selectedStudent.name,
+          studentPhone: selectedStudent.phone || matchedStu?.phone,
+          groupId: rec.groupId,
+          subject: g?.subject || gSheet?.subject || '',
+          teacherName: g?.teacherName || gSheet?.teacherName || '',
+          amount: rec.paidNow > 0 ? rec.paidNow : effectiveTotalPaid,
+          totalFee: rec.fee,
+          totalPaid: effectiveTotalPaid,
+          balance: -Math.max(0, rec.debt),
+          sessionNumber: sIdx + 1,
+          totalSessions: sTotal,
+          sessionDate: sDate || undefined
+        };
       });
 
+      if (thermalReceipts.length === 0) return null;
+
+      // Auto-save individual reference receipt PDFs (on local desktop host only)
+      if (thermalReceipts.length === 1) {
+        const single = thermalReceipts[0];
+        const singleHtml = buildThermalReceiptDocumentHtml(single, printDocTitle);
+        saveReceiptPdfToServer({
+          html: singleHtml,
+          filename: `وصل_${selectedStudent.name}_${single.groupId}_${single.receiptNo}`,
+          folderDate
+        });
+        return { html: singleHtml, title: printDocTitle };
+      }
+
+      saveBatchReceiptsPdfToServer(
+        thermalReceipts.map((r) => {
+          const rTitle =
+            sanitizePrintTitle(`${r.studentName} - ${r.receiptNo}`) || `وصل حراري - ${r.studentName}`;
+          return {
+            html: buildThermalReceiptDocumentHtml(r, rTitle),
+            filename: `وصل_${r.studentName}_${r.groupId}_${r.receiptNo}`,
+            folderDate
+          };
+        })
+      );
+
+      const thermalDocHtml = buildThermalBatchDocumentHtml(thermalReceipts, printDocTitle);
       return { html: thermalDocHtml, title: printDocTitle };
     } else {
       // Standard A4 Combined Receipt
@@ -834,7 +784,7 @@ export default function MultiGroupPaymentModal({
                       <td style="font-weight: bold; text-align: center;">${rec.groupId}</td>
                       <td>${g?.subject || ''}</td>
                       <td>${g?.teacherName || ''}</td>
-                      <td style="text-align: center;">الحصة ${sIdx + 1} من ${sTotal}${sDate ? `<br/><small style="color:#64748b;">${sDate}</small>` : ''}</td>
+                      <td style="text-align: center; font-weight: 800; color: #000;">الحصة ${sIdx + 1} من ${sTotal}${sDate ? `<br/><small style="color:#111; font-weight:700;">(${sDate})</small>` : ''}</td>
                       <td style="text-align: center;">${rec.fee.toLocaleString()} دج</td>
                       <td style="text-align: center; font-weight: bold; color: #0284c7;">${amountDisplay.toLocaleString()} دج</td>
                       <td style="text-align: center; color: ${rec.debt > 0 ? '#b91c1c' : '#15803d'};">

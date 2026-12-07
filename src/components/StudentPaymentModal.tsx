@@ -7,7 +7,7 @@ import { X, Check, Printer, AlertCircle, Receipt, Trash2, RotateCcw, AlertTriang
 import { formatToYYYYMMDD, isSessionDateToday, getDefaultSessionIndex, resolvePaymentSessionIndex } from '../utils/sessionUtils';
 import { sanitizePrintTitle } from '../utils/printTitleUtils';
 import { saveReceiptPdfToServer } from '../utils/receiptSaveUtils';
-import { printHtmlSafely } from '../utils/printUtils';
+import { printHtmlSafely, buildThermalReceiptDocumentHtml } from '../utils/printUtils';
 
 interface Props {
   groupId: string;
@@ -243,89 +243,29 @@ export default function StudentPaymentModal({ groupId, student, onClose }: Props
     const printDate = new Date().toLocaleDateString('ar-DZ');
     const printTime = new Date().toLocaleTimeString('ar-DZ', { hour: '2-digit', minute: '2-digit' });
 
-    const thermalDocHtml = `
-      <!DOCTYPE html>
-      <html dir="rtl" lang="ar">
-        <head>
-          <meta charset="utf-8" />
-          <title>${receiptTitle}</title>
-          <style>
-            @page { size: 80mm auto; margin: 0mm !important; }
-            * { box-sizing: border-box; margin: 0; padding: 0; }
-            html, body {
-              font-family: 'Courier New', 'Cairo', Tahoma, Arial, sans-serif;
-              width: 100% !important;
-              max-width: 80mm !important;
-              margin: 0 auto !important;
-              padding: 8px 4px 16px 4px !important;
-              font-size: 12px;
-              line-height: 1.4;
-              text-align: right;
-              direction: rtl;
-              background: #fff;
-              color: #000;
-              -webkit-print-color-adjust: exact;
-              print-color-adjust: exact;
-            }
-            .center { text-align: center; }
-            .bold { font-weight: 900; }
-            .divider { width: 100%; border-top: 1.5px dashed #000; margin: 5px 0; }
-            .flex-row { width: 100%; display: flex; justify-content: space-between; align-items: center; margin: 2px 0; font-size: 12px; }
-            .barcode { font-family: monospace; letter-spacing: 2px; text-align: center; margin: 6px 0 2px; font-weight: bold; font-size: 12px; }
-            .cut-line { text-align: center; font-size: 10px; font-weight: bold; color: #222; margin-top: 10px; }
-          </style>
-        </head>
-        <body>
-          <div class="center" style="margin-bottom: 6px;">
-            <img src="${window.location.origin}/logo.svg" alt="شعار المؤسسة" style="height: 36px; max-width: 65mm; object-fit: contain; display: block; margin: 0 auto; filter: grayscale(100%);" />
-          </div>
-          <div class="center bold" style="font-size: 13px;">${data.centerName}</div>
-          <div class="center" style="font-size: 9px;">${data.cycle} | ${data.academicYear}</div>
-          <div class="divider"></div>
-          <div class="center bold" style="font-size: 12px;">وصل تسديد المستحقات</div>
-          <div class="flex-row" style="font-size: 10px;">
-            <span>رقم: #${receiptNo}</span>
-            <span>${printDate} ${printTime}</span>
-          </div>
-          <div class="divider"></div>
-          <div class="flex-row">
-            <span>الفوج: <strong>${group?.groupId}</strong></span>
-            <span>المادة: <strong>${group?.subject}</strong></span>
-          </div>
-          <div>الأستاذ: <strong>${group?.teacherName}</strong></div>
-          <div class="flex-row">
-            <span>الحصة: <strong>الحصة ${sessionNumber} من ${totalSessions}</strong></span>
-            ${sessionDate ? `<span style="font-size: 11px;">(${sessionDate})</span>` : ''}
-          </div>
-          <div class="divider"></div>
-          <div class="flex-row">
-            <span>التلميذ:</span>
-            <span class="bold" style="font-size: 12px;">${student.name}</span>
-          </div>
-          ${student.phone ? `<div class="flex-row" style="font-size: 10px;"><span>الهاتف:</span><span>${student.phone}</span></div>` : ''}
-          <div class="divider"></div>
-          <div class="flex-row">
-            <span>المبلغ الإجمالي (الدورة):</span>
-            <span>${livePreview.fee} دج</span>
-          </div>
-          <div class="flex-row bold" style="font-size: 12px;">
-            <span>مجموع المسدد:</span>
-            <span>${totalPaid} دج</span>
-          </div>
-          <div class="divider"></div>
-          <div class="flex-row bold" style="font-size: 12px;">
-            <span>الوضعية:</span>
-            <span>${balance > 0 ? `متبقي: ${balance} دج` : 'مسدد بالكامل ✓'}</span>
-          </div>
-          <div class="barcode">*${receiptNo}*</div>
-          <div class="center" style="font-size: 9px; line-height: 1.3;">
-            شكراً لثقتكم بمؤسستنا - مع تمنياتنا بالتفوق والنجاح<br />
-            يرجى الاحتفاظ بهذا الوصل
-          </div>
-          <div class="cut-line">✄ - - - - - - - - - - - - - - - - - - -</div>
-        </body>
-      </html>
-    `;
+    const thermalDocHtml = buildThermalReceiptDocumentHtml(
+      {
+        receiptNo,
+        centerName: data.centerName || 'مؤسسة دعم',
+        cycle: data.cycle || '',
+        academicYear: data.academicYear || '',
+        date: printDate,
+        time: printTime,
+        studentName: student.name,
+        studentPhone: student.phone,
+        groupId: group?.groupId || groupId,
+        subject: group?.subject || '',
+        teacherName: group?.teacherName || '',
+        amount: totalPaid,
+        totalFee: livePreview.fee,
+        totalPaid,
+        balance: -Math.max(0, balance),
+        sessionNumber,
+        totalSessions,
+        sessionDate: sessionDate || undefined
+      },
+      receiptTitle
+    );
 
     // Auto-save Thermal Receipt PDF to PC
     saveReceiptPdfToServer({

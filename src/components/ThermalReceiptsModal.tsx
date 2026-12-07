@@ -7,6 +7,7 @@ import { X, Printer, Receipt, Check, Save, CreditCard, Search, FolderOpen } from
 import { getDefaultSessionIndex, isSessionDateToday, isSummaryRow, formatToYYYYMMDD } from '../utils/sessionUtils';
 import { sanitizePrintTitle } from '../utils/printTitleUtils';
 import { saveBatchReceiptsPdfToServer, openReceiptsFolder } from '../utils/receiptSaveUtils';
+import { generateReceiptHtml, printHtmlSafely } from '../utils/printUtils';
 
 interface Props {
   group: GroupSheet;
@@ -184,90 +185,37 @@ export default function ThermalReceiptsModal({ group, onClose }: Props) {
     return sum + (Number(pVal) || 0);
   }, 0);
 
-  // Helper to build HTML for an individual student receipt
+  // Helper to build HTML for an individual student receipt using the unified reference receipt template
   const buildReceiptHtml = (student: StudentRecord, idx: number, printDateStr: string, printTimeStr: string) => {
     const pVal = localPayments[student.rowId] !== undefined ? localPayments[student.rowId] : student.payments[selectedSessionIdx];
     const paidToday = Number(pVal) || 0;
     const totalPaid = student.totalReceived || 0;
     const balance = Math.max(0, student.fee - totalPaid);
     const receiptNo = `${group.groupId}-${(student.rowId || idx + 1).toString().padStart(3, '0')}`;
+    const totalSessions = group.sessionDates?.length || group.sessionCount || 4;
 
     return `
       <div class="receipt">
-        <!-- School Logo -->
-        <div class="center" style="margin-bottom: 6px;">
-          <img src="${window.location.origin}/logo.svg" alt="شعار المؤسسة" style="height: 38px; max-width: 65mm; object-fit: contain; display: block; margin: 0 auto; filter: grayscale(100%);" />
-        </div>
-        <!-- Header -->
-        <div class="center bold title">${data.centerName}</div>
-        <div class="center subtitle">${data.cycle} | ${data.academicYear}</div>
-        <div class="divider"></div>
-        
-        <div class="center bold receipt-title">وصل تسديد حصة الدعم</div>
-        <div class="flex-row small">
-          <span>رقم الوصل: <strong>#${receiptNo}</strong></span>
-          <span>${printDateStr} ${printTimeStr}</span>
-        </div>
-        
-        <div class="divider"></div>
-        
-        <!-- Group Info -->
-        <div class="flex-row">
-          <span>الفوج: <strong class="bold">${group.groupId} ${group.isVip ? '(VIP)' : ''}</strong></span>
-          <span>المادة: <strong class="bold">${group.subject}</strong></span>
-        </div>
-        <div class="flex-row">
-          <span>الأستاذ: <strong>${group.teacherName}</strong></span>
-          <span>الحصة: <strong>${selectedSessionIdx + 1} (${sessionDate})</strong></span>
-        </div>
-        
-        <div class="divider"></div>
-        
-        <!-- Student Info -->
-        <div class="flex-row">
-          <span>اسم التلميذ:</span>
-          <span class="bold student-name">${student.name}</span>
-        </div>
-        ${student.phone ? `
-        <div class="flex-row small">
-          <span>الهاتف:</span>
-          <span>${student.phone}</span>
-        </div>` : ''}
-        
-        <!-- Payment Highlight for this day -->
-        <div class="divider"></div>
-        <div class="payment-box">
-          <div class="pay-title">المبلغ المسدد اليوم (حصة ${selectedSessionIdx + 1}):</div>
-          <div class="pay-amount">${paidToday.toLocaleString()} دج</div>
-        </div>
-        <div class="divider"></div>
-        
-        <!-- Overall Financial Status -->
-        <div class="flex-row">
-          <span>المبلغ الإجمالي للدورة:</span>
-          <span>${student.fee} دج</span>
-        </div>
-        <div class="flex-row">
-          <span>مجموع المبالغ المسددة:</span>
-          <span class="bold">${totalPaid} دج</span>
-        </div>
-        <div class="divider"></div>
-        <div class="flex-row bold status-text">
-          <span>الوضعية المتبقية:</span>
-          <span>${balance > 0 ? `دين متبقي: ${balance} دج` : 'خالص بالكامل ✓'}</span>
-        </div>
-        
-        <!-- Barcode Simulation -->
-        <div class="center barcode">*${receiptNo}*</div>
-        
-        <!-- Footer Note -->
-        <div class="center footer-text">
-          شكراً لثقتكم بمؤسستنا - مع تمنياتنا بالتفوق والنجاح<br />
-          يرجى الاحتفاظ بهذا الوصل للاستظهار به عند الحاجة
-        </div>
-
-        <!-- Cutter clearance feed space to ensure physical auto-cutter cuts below footer text -->
-        <div class="cutter-feed"></div>
+        ${generateReceiptHtml({
+          receiptNo,
+          centerName: data.centerName || 'مؤسسة دعم',
+          cycle: data.cycle || '',
+          academicYear: data.academicYear || '',
+          date: printDateStr,
+          time: printTimeStr,
+          studentName: student.name,
+          studentPhone: student.phone,
+          groupId: group.groupId,
+          subject: group.subject || '',
+          teacherName: group.teacherName || '',
+          amount: paidToday > 0 ? paidToday : totalPaid,
+          totalFee: student.fee,
+          totalPaid,
+          balance: -balance,
+          sessionNumber: selectedSessionIdx + 1,
+          totalSessions,
+          sessionDate: sessionDate ? formatToYYYYMMDD(sessionDate) || sessionDate : undefined
+        })}
       </div>
     `;
   };
@@ -318,8 +266,16 @@ export default function ThermalReceiptsModal({ group, onClose }: Props) {
     .center {
       text-align: center;
     }
-    .bold {
+    strong, .bold {
       font-weight: 900;
+      color: #000;
+    }
+    .cut-line {
+      text-align: center;
+      font-size: 10px;
+      font-weight: bold;
+      color: #222;
+      margin-top: 10px;
     }
     .title {
       font-size: 15px;
@@ -507,20 +463,13 @@ export default function ThermalReceiptsModal({ group, onClose }: Props) {
     });
     saveBatchReceiptsPdfToServer(batchSaveItems);
 
-    // Single student OR batch mode with explicit page breaks
+    // Single student OR batch mode with explicit page breaks (safe iframe printing without freezing)
     if (listToPrint.length === 1 || printMode === 'batch') {
-      const printWindow = window.open('', '_blank', 'width=420,height=600');
-      if (!printWindow) {
-        alert('يرجى السماح بفتح النوافذ المنبثقة للطباعة');
-        return;
-      }
-      printWindow.document.title = printDocTitle;
-
       const receiptsHtml = listToPrint
         .map((student, idx) => buildReceiptHtml(student, idx, printDateStr, printTimeStr))
         .join('');
 
-      printWindow.document.write(`
+      const docHtml = `
         <!DOCTYPE html>
         <html dir="rtl" lang="ar">
           <head>
@@ -534,17 +483,10 @@ export default function ThermalReceiptsModal({ group, onClose }: Props) {
             <div class="receipts-container">
               ${receiptsHtml}
             </div>
-            <script>
-              window.onload = function() {
-                document.title = ${JSON.stringify(printDocTitle)};
-                window.print();
-                setTimeout(function() { window.close(); }, 600);
-              };
-            </script>
           </body>
         </html>
-      `);
-      printWindow.document.close();
+      `;
+      printHtmlSafely(docHtml, printDocTitle);
       return;
     }
 
