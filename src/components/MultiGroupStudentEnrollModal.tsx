@@ -14,9 +14,15 @@ import {
   Sparkles,
   AlertCircle
 } from 'lucide-react';
-import { getGroupStatus, isGroupActive, isVipGroupId } from '../utils/sessionUtils';
+import { getGroupStatus, isGroupActive, isVipGroupId, resolvePaymentSessionIndex, formatToYYYYMMDD } from '../utils/sessionUtils';
 import { sanitizePrintTitle } from '../utils/printTitleUtils';
-import { saveReceiptPdfToServer } from '../utils/receiptSaveUtils';
+import { saveReceiptPdfToServer, saveBatchReceiptsPdfToServer } from '../utils/receiptSaveUtils';
+import {
+  ThermalReceiptData,
+  buildThermalReceiptDocumentHtml,
+  buildThermalBatchDocumentHtml,
+  printHtmlSafely
+} from '../utils/printUtils';
 
 interface Props {
   isOpen: boolean;
@@ -248,35 +254,14 @@ export default function MultiGroupStudentEnrollModal({ isOpen, onClose }: Props)
 
   const totalDebt = Math.max(0, totalFees - totalPaid);
 
-  // Print multi-enrollment receipt (supporting 80mm thermal or standard A4)
+  // Print multi-enrollment receipt (supporting 80mm thermal reference receipt or standard A4)
   const handlePrintMultiReceipt = (
-    enrolledRecords: { groupId: string; fee: number; paid: number; debt: number }[]
+    enrolledRecords: { groupId: string; rowId?: number; fee: number; paid: number; debt: number }[]
   ) => {
     const receiptNo = `REG-${Date.now().toString().slice(-6)}`;
     const printDocTitle =
       sanitizePrintTitle(`${studentName} - ${receiptNo}`) ||
       `وصل تسجيل - ${studentName}`;
-
-    const originalParentTitle = typeof document !== 'undefined' ? document.title : '';
-    if (typeof document !== 'undefined') {
-      document.title = printDocTitle;
-    }
-    const restoreParentTitle = () => {
-      if (typeof document !== 'undefined' && originalParentTitle) {
-        document.title = originalParentTitle;
-      }
-      if (typeof window !== 'undefined') {
-        window.removeEventListener('afterprint', restoreParentTitle);
-      }
-    };
-    if (typeof window !== 'undefined') {
-      window.addEventListener('afterprint', restoreParentTitle, { once: true });
-      setTimeout(restoreParentTitle, 5000);
-    }
-
-    const printWindow = window.open('', '_blank', receiptFormat === 'thermal' ? 'width=420,height=650' : 'width=750,height=900');
-    if (!printWindow) return;
-    printWindow.document.title = printDocTitle;
 
     const printDate = new Date().toLocaleDateString('ar-DZ');
     const printTime = new Date().toLocaleTimeString('ar-DZ', { hour: '2-digit', minute: '2-digit' });
@@ -286,21 +271,85 @@ export default function MultiGroupStudentEnrollModal({ isOpen, onClose }: Props)
       : enrolledRecords;
     const recordsToPrint = printRecords.length > 0 ? printRecords : enrolledRecords;
 
+    if (receiptFormat === 'thermal') {
+      const folderDate = new Date().toISOString().slice(0, 10);
+      const thermalReceipts: ThermalReceiptData[] = recordsToPrint.map((rec, idx) => {
+        const g = data.groups.find((grp) => grp.id === rec.groupId);
+        const gSheet = data.groupData[rec.groupId];
+        const resolvedRowId = rec.rowId && rec.rowId > 0 ? rec.rowId : (gSheet?.students?.length || idx + 1);
+        const groupReceiptNo = `${rec.groupId}-${resolvedRowId.toString().padStart(3, '0')}`;
+        const sIdx = resolvePaymentSessionIndex(gSheet, undefined, new Date());
+        const sTotal = gSheet?.sessionDates?.length || gSheet?.sessionCount || 4;
+        const sDate = gSheet?.sessionDates?.[sIdx] ? formatToYYYYMMDD(gSheet.sessionDates[sIdx]) : '';
+
+        return {
+          receiptNo: groupReceiptNo,
+          centerName: data.centerName || 'مؤسسة دعم',
+          cycle: data.cycle || '',
+          academicYear: data.academicYear || '',
+          date: printDate,
+          time: printTime,
+          studentName: studentName.trim(),
+          studentPhone: studentPhone.trim() || undefined,
+          groupId: rec.groupId,
+          subject: g?.subject || gSheet?.subject || '',
+          teacherName: g?.teacherName || gSheet?.teacherName || '',
+          amount: rec.paid,
+          totalFee: rec.fee,
+          totalPaid: rec.paid,
+          balance: -Math.max(0, rec.debt),
+          sessionNumber: sIdx + 1,
+          totalSessions: sTotal,
+          sessionDate: sDate || undefined
+        };
+      });
+
+      if (thermalReceipts.length === 1) {
+        const single = thermalReceipts[0];
+        const singleHtml = buildThermalReceiptDocumentHtml(single, printDocTitle);
+        saveReceiptPdfToServer({
+          html: singleHtml,
+          filename: `وصل_${studentName.trim()}_${single.groupId}_${single.receiptNo}`,
+          folderDate
+        });
+        printHtmlSafely(singleHtml, printDocTitle);
+        return;
+      }
+
+      saveBatchReceiptsPdfToServer(
+        thermalReceipts.map((r) => {
+          const rTitle = sanitizePrintTitle(`${r.studentName} - ${r.receiptNo}`) || `وصل حراري - ${r.studentName}`;
+          return {
+            html: buildThermalReceiptDocumentHtml(r, rTitle),
+            filename: `وصل_${r.studentName}_${r.groupId}_${r.receiptNo}`,
+            folderDate
+          };
+        })
+      );
+      const batchDocHtml = buildThermalBatchDocumentHtml(thermalReceipts, printDocTitle);
+      printHtmlSafely(batchDocHtml, printDocTitle);
+      return;
+    }
+
     const itemsRows = recordsToPrint
       .map((rec) => {
         const groupMeta = data.groups.find((g) => g.id === rec.groupId);
+        const gSheet = data.groupData[rec.groupId];
+        const sIdx = resolvePaymentSessionIndex(gSheet, undefined, new Date());
+        const sTotal = gSheet?.sessionDates?.length || gSheet?.sessionCount || 4;
+        const sDate = gSheet?.sessionDates?.[sIdx] ? formatToYYYYMMDD(gSheet.sessionDates[sIdx]) : '';
         const isPaid = rec.paid > 0;
         return `
         <tr style="${!isPaid ? 'background-color: #fafafa;' : ''}">
-          <td style="text-align: center; font-weight: bold;">${rec.groupId} ${groupMeta?.isVip ? '★' : ''}</td>
-          <td>${groupMeta?.subject || ''}</td>
-          <td>${groupMeta?.teacherName || ''}</td>
-          <td style="text-align: center;">${groupMeta?.day1 || ''}</td>
+          <td style="text-align: center; font-weight: 800;">${rec.groupId} ${groupMeta?.isVip ? '★' : ''}</td>
+          <td style="font-weight: 800;">${groupMeta?.subject || ''}</td>
+          <td style="font-weight: 800;">${groupMeta?.teacherName || ''}</td>
+          <td style="text-align: center; font-weight: 800;">الحصة ${sIdx + 1} من ${sTotal}${sDate ? ` (${sDate})` : ''}</td>
           <td style="text-align: center;">${rec.fee.toLocaleString()} دج</td>
-          <td style="text-align: center; font-weight: bold; color: ${isPaid ? '#15803d' : '#64748b'};">
+          <td style="text-align: center; font-weight: 800; color: ${isPaid ? '#15803d' : '#64748b'};">
             ${isPaid ? rec.paid.toLocaleString() + ' دج' : '0 دج'}
           </td>
-          <td style="text-align: center; font-weight: bold; color: ${rec.debt > 0 ? '#b91c1c' : '#15803d'};">
+          <td style="text-align: center; font-weight: 900; color: ${rec.debt > 0 ? '#b91c1c' : '#15803d'};">
             ${isPaid ? (rec.debt === 0 ? 'مسدد بالكامل ✓' : `متبقي ${rec.debt.toLocaleString()} دج`) : 'تسجيل فقط (دين)'}
           </td>
         </tr>
@@ -308,126 +357,7 @@ export default function MultiGroupStudentEnrollModal({ isOpen, onClose }: Props)
       })
       .join('');
 
-    if (receiptFormat === 'thermal') {
-      // 80mm Thermal Receipt Template
-      const thermalDocHtml = `
-        <!DOCTYPE html>
-        <html dir="rtl" lang="ar">
-          <head>
-            <meta charset="utf-8" />
-            <title>${printDocTitle}</title>
-            <style>
-              @page { size: 80mm auto; margin: 0mm !important; }
-              * { box-sizing: border-box; margin: 0; padding: 0; }
-              html, body {
-                font-family: 'Courier New', 'Cairo', Tahoma, sans-serif;
-                width: 100% !important;
-                max-width: 80mm !important;
-                margin: 0 auto !important;
-                padding: 6px 4px 14px 4px !important;
-                font-size: 11px;
-                line-height: 1.35;
-                text-align: right;
-                direction: rtl;
-                background: #fff;
-                color: #000;
-                -webkit-print-color-adjust: exact;
-                print-color-adjust: exact;
-              }
-              .center { text-align: center; }
-              .bold { font-weight: 900; }
-              .divider { width: 100%; border-top: 1.5px dashed #000; margin: 5px 0; }
-              .flex-row { width: 100%; display: flex; justify-content: space-between; align-items: center; margin: 2px 0; font-size: 11px; }
-              .group-box { border: 1px solid #000; padding: 4px; margin: 4px 0; border-radius: 3px; font-size: 10px; }
-              .barcode { font-family: monospace; letter-spacing: 2px; text-align: center; margin: 6px 0 2px; font-weight: bold; font-size: 11px; }
-            </style>
-          </head>
-          <body>
-            <div class="center" style="margin-bottom: 4px;">
-              <img src="${window.location.origin}/logo.svg" alt="شعار المؤسسة" style="height: 34px; max-width: 60mm; object-fit: contain; display: block; margin: 0 auto; filter: grayscale(100%);" />
-            </div>
-            <div class="center bold" style="font-size: 13px;">${data.centerName}</div>
-            <div class="center" style="font-size: 9px;">${data.cycle} | ${data.academicYear}</div>
-            <div class="divider"></div>
-            
-            <div class="center bold" style="font-size: 12px;">وصل تسجيل متعدد ودفع</div>
-            <div class="flex-row" style="font-size: 10px;">
-              <span>رقم: #${receiptNo}</span>
-              <span>${printDate} ${printTime}</span>
-            </div>
-            <div class="divider"></div>
-
-            <div class="flex-row">
-              <span>التلميذ:</span>
-              <span class="bold" style="font-size: 12px;">${studentName}</span>
-            </div>
-            ${studentPhone ? `<div class="flex-row"><span>الهاتف:</span><span>${studentPhone}</span></div>` : ''}
-            <div class="flex-row">
-              <span>نوع التسجيل:</span>
-              <span>${discount === '0' ? 'معفى (0%)' : discount === '0.8' ? 'تخفيض (80%)' : 'تسعيرة عادية'}</span>
-            </div>
-            <div class="divider"></div>
-
-            <div class="bold" style="margin-bottom: 3px;">
-              ${receiptScope === 'paid_only' ? 'الأفواج المسددة الآن' : 'الأفواج المسجل فيها'} (${recordsToPrint.length}):
-            </div>
-            ${recordsToPrint
-              .map((rec) => {
-                const g = data.groups.find((grp) => grp.id === rec.groupId);
-                const isPaid = rec.paid > 0;
-                return `
-                <div class="group-box" style="${!isPaid ? 'border-style: dashed; opacity: 0.8;' : ''}">
-                  <div class="flex-row bold">
-                    <span>${rec.groupId} - ${g?.subject || ''}</span>
-                    <span style="${isPaid ? 'color: #000;' : 'color: #555;'}">${isPaid ? rec.paid.toLocaleString() + ' دج' : '0 دج (دين)'}</span>
-                  </div>
-                  <div class="flex-row" style="color: #333; font-size: 9px;">
-                    <span>الأستاذ: ${g?.teacherName || ''}</span>
-                    <span>${isPaid ? (rec.debt === 0 ? 'مسدد ✓' : `متبقي: ${rec.debt} دج`) : `تسجيل كدين (${rec.fee.toLocaleString()} دج)`}</span>
-                  </div>
-                </div>
-              `;
-              })
-              .join('')}
-
-            <div class="divider"></div>
-            <div class="flex-row bold" style="font-size: 11px;">
-              <span>مجموع الرسوم:</span>
-              <span>${totalFees.toLocaleString()} دج</span>
-            </div>
-            <div class="flex-row bold" style="font-size: 13px; border: 1px solid #000; padding: 3px;">
-              <span>المسدد الآن:</span>
-              <span>${totalPaid.toLocaleString()} دج</span>
-            </div>
-            <div class="flex-row bold" style="font-size: 11px;">
-              <span>المتبقي (الدين):</span>
-              <span>${totalDebt > 0 ? totalDebt.toLocaleString() + ' دج' : 'مسدد بالكامل ✓'}</span>
-            </div>
-
-            <div class="barcode">*${receiptNo}*</div>
-            <div class="center" style="font-size: 9px; margin-top: 4px;">شكراً لثقتكم بمؤسستنا - بالتوفيق والنجاح</div>
-          </body>
-        </html>
-      `;
-
-      // Auto-save Thermal PDF to PC
-      saveReceiptPdfToServer({
-        html: thermalDocHtml,
-        filename: `وصل_تسجيل_${studentName}_${receiptNo}`,
-        folderDate: new Date().toISOString().slice(0, 10),
-      });
-
-      printWindow.document.write(`
-        ${thermalDocHtml}
-        <script>
-          window.onload = function() {
-            document.title = ${JSON.stringify(printDocTitle)};
-            window.print();
-            setTimeout(function() { window.close(); }, 500);
-          };
-        </script>
-      `);
-    } else {
+    if (true) {
       // Standard A4 Receipt Template
       const a4DocHtml = `
         <!DOCTYPE html>
@@ -508,7 +438,7 @@ export default function MultiGroupStudentEnrollModal({ isOpen, onClose }: Props)
                   <th style="width: 70px; text-align: center;">الفوج</th>
                   <th>المادة</th>
                   <th>الأستاذ</th>
-                  <th style="text-align: center;">التوقيت</th>
+                  <th style="text-align: center;">الحصة</th>
                   <th style="text-align: center;">سعر الدورة</th>
                   <th style="text-align: center;">المسدد الآن</th>
                   <th style="text-align: center;">المتبقي</th>
@@ -555,17 +485,8 @@ export default function MultiGroupStudentEnrollModal({ isOpen, onClose }: Props)
         folderDate: new Date().toISOString().slice(0, 10),
       });
 
-      printWindow.document.write(`
-        ${a4DocHtml}
-        <script>
-          window.onload = function() {
-            document.title = ${JSON.stringify(printDocTitle)};
-            window.print();
-          };
-        </script>
-      `);
+      printHtmlSafely(a4DocHtml, printDocTitle);
     }
-    printWindow.document.close();
   };
 
   // Submit enrollment

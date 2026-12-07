@@ -781,13 +781,13 @@ export default function MultiGroupPaymentModal({
             const amountDisplay = rec.paidNow > 0 ? rec.paidNow : rec.totalReceived;
             return `
                     <tr>
-                      <td style="font-weight: bold; text-align: center;">${rec.groupId}</td>
-                      <td>${g?.subject || ''}</td>
-                      <td>${g?.teacherName || ''}</td>
+                      <td style="font-weight: 800; text-align: center;">${rec.groupId}</td>
+                      <td style="font-weight: 800;">${g?.subject || ''}</td>
+                      <td style="font-weight: 800;">${g?.teacherName || ''}</td>
                       <td style="text-align: center; font-weight: 800; color: #000;">الحصة ${sIdx + 1} من ${sTotal}${sDate ? `<br/><small style="color:#111; font-weight:700;">(${sDate})</small>` : ''}</td>
                       <td style="text-align: center;">${rec.fee.toLocaleString()} دج</td>
-                      <td style="text-align: center; font-weight: bold; color: #0284c7;">${amountDisplay.toLocaleString()} دج</td>
-                      <td style="text-align: center; color: ${rec.debt > 0 ? '#b91c1c' : '#15803d'};">
+                      <td style="text-align: center; font-weight: 800; color: #0284c7;">${amountDisplay.toLocaleString()} دج</td>
+                      <td style="text-align: center; font-weight: 900; color: ${rec.debt > 0 ? '#b91c1c' : '#15803d'};">
                         ${rec.debt > 0 ? `متبقي دين: ${rec.debt.toLocaleString()} دج` : 'مسدد بالكامل ✓'}
                       </td>
                     </tr>

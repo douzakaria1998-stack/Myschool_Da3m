@@ -41,13 +41,15 @@ export function generateReceiptHtml(receipt: ThermalReceiptData): string {
         <span>${receipt.date} ${receipt.time}</span>
       </div>
       <div class="divider"></div>
-      <div class="flex-row">
+      <div class="flex-row" style="font-size: 12.5px;">
         <span>الفوج: <strong class="bold">${receipt.groupId}</strong></span>
         <span>المادة: <strong class="bold">${receipt.subject}</strong></span>
       </div>
-      <div>الأستاذ: <strong class="bold">${receipt.teacherName || '—'}</strong></div>
-      ${receipt.sessionNumber ? `<div class="flex-row"><span>الحصة: <strong class="bold">الحصة ${receipt.sessionNumber}${receipt.totalSessions ? ` من ${receipt.totalSessions}` : ''}</strong></span>${receipt.sessionDate ? `<span style="font-size: 11px;">(${receipt.sessionDate})</span>` : ''}</div>` : ''}
-      ${receipt.isCover ? `<div style="color: #000; font-weight: 900; font-size: 11px; margin-top: 2px;">★ حصة تعويض (الفوج الأصلي: ${receipt.originalGroup || '—'})</div>` : ''}
+      <div class="flex-row" style="font-size: 12.5px;">
+        <span>الأستاذ: <strong class="bold">${receipt.teacherName || '—'}</strong></span>
+      </div>
+      ${receipt.sessionNumber ? `<div class="flex-row" style="font-size: 12.5px;"><span>الحصة: <strong class="bold">الحصة ${receipt.sessionNumber}${receipt.totalSessions ? ` من ${receipt.totalSessions}` : ''}</strong></span>${receipt.sessionDate ? `<strong class="bold" style="font-size: 11.5px;">(${receipt.sessionDate})</strong>` : ''}</div>` : ''}
+      ${receipt.isCover ? `<div class="bold" style="color: #000; font-weight: 900; font-size: 11.5px; margin-top: 2px;">★ حصة تعويض (الفوج الأصلي: ${receipt.originalGroup || '—'})</div>` : ''}
       <div class="divider"></div>
       <div class="flex-row">
         <span>التلميذ:</span>
@@ -59,14 +61,14 @@ export function generateReceiptHtml(receipt: ThermalReceiptData): string {
         <span>المبلغ الإجمالي (الدورة):</span>
         <span>${receipt.totalFee} دج</span>
       </div>
-      <div class="flex-row bold" style="font-size: 12px;">
-        <span>مجموع المسدد:</span>
-        <span>${receipt.totalPaid} دج</span>
+      <div class="flex-row bold" style="font-size: 12.5px;">
+        <strong class="bold">مجموع المسدد:</strong>
+        <strong class="bold">${receipt.totalPaid} دج</strong>
       </div>
       <div class="divider"></div>
-      <div class="flex-row bold" style="font-size: 12px;">
-        <span>الوضعية:</span>
-        <span>${remainingDebt > 0 ? `متبقي: ${remainingDebt} دج` : 'مسدد بالكامل ✓'}</span>
+      <div class="flex-row bold" style="font-size: 13px;">
+        <strong class="bold">الوضعية:</strong>
+        <strong class="bold">${remainingDebt > 0 ? `متبقي: ${remainingDebt} دج` : 'مسدد بالكامل ✓'}</strong>
       </div>
       <div class="barcode">*${receipt.receiptNo}*</div>
       <div class="center" style="font-size: 9px; line-height: 1.3;">
@@ -98,7 +100,7 @@ const THERMAL_RECEIPT_BASE_STYLES = `
   }
   .receipt-container { width: 100%; }
   .center { text-align: center; }
-  strong, .bold { font-weight: 900; color: #000; }
+  strong, b, .bold { font-weight: 900 !important; color: #000 !important; -webkit-text-stroke: 0.25px #000; }
   .divider { width: 100%; border-top: 1.5px dashed #000; margin: 5px 0; }
   .flex-row { width: 100%; display: flex; justify-content: space-between; align-items: center; margin: 2px 0; font-size: 12px; }
   .barcode { font-family: monospace; letter-spacing: 2px; text-align: center; margin: 6px 0 2px; font-weight: 900; font-size: 12px; }

@@ -266,9 +266,10 @@ export default function ThermalReceiptsModal({ group, onClose }: Props) {
     .center {
       text-align: center;
     }
-    strong, .bold {
-      font-weight: 900;
-      color: #000;
+    strong, b, .bold {
+      font-weight: 900 !important;
+      color: #000 !important;
+      -webkit-text-stroke: 0.25px #000;
     }
     .cut-line {
       text-align: center;
