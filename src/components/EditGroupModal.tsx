@@ -13,8 +13,7 @@ import {
   generateNextTeacherId,
   getGroupCurrentSession,
   isSummaryRow,
-  formatToYYYYMMDD,
-  recalculateSubsequentDates
+  formatToYYYYMMDD
 } from '../utils/sessionUtils';
 
 interface Props {
@@ -81,14 +80,6 @@ export default function EditGroupModal({ groupId, onClose }: Props) {
   const [type, setType] = useState(group?.type || groupMeta?.type || '4-2500');
   const [isVip, setIsVip] = useState(Boolean(group?.isVip ?? groupMeta?.isVip));
   const [sessionCount, setSessionCount] = useState<number>(initialSessions);
-  const [sessionDates, setSessionDates] = useState<string[]>(() => {
-    const raw = group?.sessionDates || groupMeta?.sessionDates || [];
-    const arr = raw.slice(0, initialSessions).map((d) => formatToYYYYMMDD(d) || d);
-    while (arr.length < initialSessions) arr.push('');
-    return arr;
-  });
-  const [datesEditedManually, setDatesEditedManually] = useState(false);
-  const [cascadeEditDates, setCascadeEditDates] = useState(true);
 
   // Always default to the first option: 'auto' (تلقائي حسب الحصص) as requested by user
   const [manualStatus, setManualStatus] = useState<'auto' | 'active' | 'inactive'>('auto');
@@ -208,11 +199,6 @@ export default function EditGroupModal({ groupId, onClose }: Props) {
       ? startScheduleFromSession - 1 // convert 1-indexed to 0-indexed
       : undefined;
 
-    const targetCount = Number(sessionCount) || 4;
-    const normalizedEditedDates = datesEditedManually
-      ? Array.from({ length: targetCount }, (_, i) => formatToYYYYMMDD(sessionDates[i] || '') || sessionDates[i] || `حصة ${i + 1}`)
-      : undefined;
-
     const updatedFields: Partial<GroupMeta> & { startScheduleFromSession?: number } = {
       level,
       teacherId: effectiveTeacherId,
@@ -224,8 +210,7 @@ export default function EditGroupModal({ groupId, onClose }: Props) {
       time2: time2.trim() || undefined,
       type,
       isVip,
-      sessionCount: targetCount,
-      ...(normalizedEditedDates ? { sessionDates: normalizedEditedDates } : {}),
+      sessionCount: Number(sessionCount) || 4,
       studentFee: Number(studentFee) || 0,
       teacherPayPerStudent: Number(teacherPay) || 0,
       schoolSharePerStudent: Number(schoolShare) || 0,
@@ -757,57 +742,6 @@ export default function EditGroupModal({ groupId, onClose }: Props) {
                 className="m3-input"
                 style={{ padding: '6px 10px', fontSize: '0.85rem', width: '90px' }}
               />
-            </div>
-
-            {/* Direct Session Dates Editor inside EditGroupModal */}
-            <div style={{ marginTop: '12px', paddingTop: '10px', borderTop: '1px solid var(--md-sys-color-outline-variant)' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', flexWrap: 'wrap', gap: '6px' }}>
-                <span style={{ fontWeight: 700, fontSize: '0.82rem', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-                  <Calendar size={15} color="var(--md-sys-color-primary)" />
-                  تواريخ الحصص (YYYY/MM/DD):
-                </span>
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '0.75rem', fontWeight: 600, cursor: 'pointer', color: 'var(--md-sys-color-primary)' }}>
-                  <input
-                    type="checkbox"
-                    checked={cascadeEditDates}
-                    onChange={(e) => setCascadeEditDates(e.target.checked)}
-                    style={{ width: '14px', height: '14px', cursor: 'pointer' }}
-                  />
-                  <span>تحديث تلقائي للحصص التالية ({day1}{day2 ? ` / ${day2}` : ''})</span>
-                </label>
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(118px, 1fr))', gap: '8px' }}>
-                {Array.from({ length: sessionCount }, (_, idx) => {
-                  const curVal = sessionDates[idx] || '';
-                  const cleanIso =
-                    formatToYYYYMMDD(curVal) && /^\d{4}\/\d{2}\/\d{2}$/.test(formatToYYYYMMDD(curVal))
-                      ? formatToYYYYMMDD(curVal).replace(/\//g, '-')
-                      : '';
-                  return (
-                    <div key={idx} style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                      <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--md-sys-color-on-surface-variant)' }}>
-                        حصة {idx + 1} {idx === 0 ? '(البداية)' : ''}
-                      </span>
-                      <input
-                        type="date"
-                        value={cleanIso}
-                        onChange={(e) => {
-                          if (!e.target.value) return;
-                          const formatted = formatToYYYYMMDD(e.target.value);
-                          const base = Array.from({ length: sessionCount }, (_, i) => sessionDates[i] || '');
-                          const next = cascadeEditDates
-                            ? recalculateSubsequentDates(base, idx, formatted, day1, day2 || undefined)
-                            : base.map((d, i) => (i === idx ? formatted : d));
-                          setSessionDates(next);
-                          setDatesEditedManually(true);
-                        }}
-                        className="m3-input"
-                        style={{ padding: '4px 6px', fontSize: '0.76rem', direction: 'ltr', cursor: 'pointer' }}
-                      />
-                    </div>
-                  );
-                })}
-              </div>
             </div>
           </div>
 

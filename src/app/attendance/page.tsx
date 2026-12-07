@@ -225,8 +225,6 @@ export default function AttendancePage() {
     group?.sessionDates || ['حصة 1', 'حصة 2', 'حصة 3', 'حصة 4']
   );
   const [autoCascadeDates, setAutoCascadeDates] = useState(true);
-  const [inlineEditingSessionIdx, setInlineEditingSessionIdx] = useState<number | null>(null);
-  const [inlineEditingDateVal, setInlineEditingDateVal] = useState<string>('');
 
   // Sticky Floating Header on scroll
   const [isScrolled, setIsScrolled] = useState(false);
@@ -331,28 +329,26 @@ export default function AttendancePage() {
   }
 
 
-  // Save session dates
+  // Save session dates (with explicit confirmation so dates are never changed by mistake)
   const handleSaveDates = () => {
     const formatted = editableDates.map((d) => formatToYYYYMMDD(d) || d);
+    const oldFormatted = (group.sessionDates || []).map((d) => formatToYYYYMMDD(d) || d);
+    const hasChanged =
+      formatted.length !== oldFormatted.length ||
+      formatted.some((d, idx) => d !== oldFormatted[idx]);
+
+    if (hasChanged) {
+      const confirmed = window.confirm(
+        `هل أنت متأكد من تغيير تواريخ الحصص للفوج (${group.groupId})؟\n\n` +
+          `التواريخ السابقة: ${oldFormatted.join(' ، ')}\n` +
+          `التواريخ الجديدة: ${formatted.join(' ، ')}`
+      );
+      if (!confirmed) return;
+    }
+
     updateSessionDates(group.groupId, formatted);
     setEditableDates(formatted);
     setIsEditingDates(false);
-  };
-
-  // Instant save from inline column header date editor (cascades subsequent sessions automatically if autoCascadeDates is on)
-  const applyQuickSessionDateChange = (idx: number, rawDateVal: string) => {
-    const clean = formatToYYYYMMDD(rawDateVal);
-    if (!clean || !/^\d{4}\/\d{2}\/\d{2}$/.test(clean)) return;
-    const groupMeta = data.groups.find((g) => g.id === group.groupId);
-    const effectiveDay1 = groupMeta?.day1 || group.day1 || 'السبت';
-    const effectiveDay2 = groupMeta?.day2 || group.day2;
-    const baseDates = [...(group.sessionDates || editableDates)];
-    const nextDates = autoCascadeDates
-      ? recalculateSubsequentDates(baseDates, idx, clean, effectiveDay1, effectiveDay2)
-      : baseDates.map((d, i) => (i === idx ? clean : formatToYYYYMMDD(d) || d));
-    updateSessionDates(group.groupId, nextDates);
-    setEditableDates(nextDates);
-    setInlineEditingSessionIdx(null);
   };
 
   // Cascade recalculation of subsequent dates when session date at index `idx` changes
@@ -1655,22 +1651,6 @@ export default function AttendancePage() {
                     placeholder="YYYY/MM/DD"
                     value={date ?? ''}
                     onChange={(e) => handleDateChange(idx, e.target.value, false)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        const groupMeta = data.groups.find((g) => g.id === group.groupId);
-                        const effectiveDay1 = groupMeta?.day1 || group.day1 || 'السبت';
-                        const effectiveDay2 = groupMeta?.day2 || group.day2;
-                        const clean = formatToYYYYMMDD((e.target as HTMLInputElement).value);
-                        const next =
-                          autoCascadeDates && clean
-                            ? recalculateSubsequentDates(editableDates, idx, clean, effectiveDay1, effectiveDay2)
-                            : editableDates.map((d, i) => (i === idx ? clean || d : formatToYYYYMMDD(d) || d));
-                        updateSessionDates(group.groupId, next);
-                        setEditableDates(next);
-                        setIsEditingDates(false);
-                      }
-                    }}
                     onBlur={(e) => {
                       if (e.target.value) {
                         handleDateChange(idx, e.target.value, true);
@@ -1949,144 +1929,21 @@ export default function AttendancePage() {
                     <div style={{ fontSize: '0.75rem', fontWeight: 700, color: isToday ? 'var(--md-sys-color-on-primary-container)' : undefined }}>
                       ح {i + 1} {isToday ? '★' : ''} {isSelected && !isToday ? '●' : ''}
                     </div>
-                    {inlineEditingSessionIdx === i ? (
-                      <div
-                        onClick={(e) => e.stopPropagation()}
-                        style={{
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: '3px',
-                          marginTop: '3px',
-                          padding: '3px',
-                          backgroundColor: 'var(--md-sys-color-surface)',
-                          borderRadius: '6px',
-                          border: '1.5px solid var(--md-sys-color-primary)'
-                        }}
-                      >
-                        <input
-                          type="date"
-                          autoFocus
-                          value={
-                            formatToYYYYMMDD(inlineEditingDateVal) &&
-                            /^\d{4}\/\d{2}\/\d{2}$/.test(formatToYYYYMMDD(inlineEditingDateVal))
-                              ? formatToYYYYMMDD(inlineEditingDateVal).replace(/\//g, '-')
-                              : ''
-                          }
-                          onChange={(e) => {
-                            if (e.target.value) {
-                              applyQuickSessionDateChange(i, e.target.value);
-                            }
-                          }}
-                          style={{
-                            fontSize: '0.68rem',
-                            padding: '2px',
-                            border: '1px solid var(--md-sys-color-outline-variant)',
-                            borderRadius: '4px',
-                            width: '100%',
-                            cursor: 'pointer'
-                          }}
-                        />
-                        <div style={{ display: 'flex', gap: '2px' }}>
-                          <input
-                            type="text"
-                            value={inlineEditingDateVal}
-                            placeholder="YYYY/MM/DD"
-                            onChange={(e) => setInlineEditingDateVal(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault();
-                                applyQuickSessionDateChange(i, inlineEditingDateVal);
-                              } else if (e.key === 'Escape') {
-                                setInlineEditingSessionIdx(null);
-                              }
-                            }}
-                            style={{
-                              fontSize: '0.65rem',
-                              fontFamily: 'monospace',
-                              direction: 'ltr',
-                              textAlign: 'center',
-                              padding: '2px 3px',
-                              width: '100%',
-                              border: '1px solid var(--md-sys-color-outline-variant)',
-                              borderRadius: '4px'
-                            }}
-                          />
-                          <button
-                            type="button"
-                            onClick={() => applyQuickSessionDateChange(i, inlineEditingDateVal)}
-                            title="حفظ التاريخ"
-                            style={{
-                              fontSize: '0.65rem',
-                              padding: '1px 5px',
-                              backgroundColor: '#16a34a',
-                              color: '#fff',
-                              border: 'none',
-                              borderRadius: '4px',
-                              cursor: 'pointer',
-                              fontWeight: 800
-                            }}
-                          >
-                            ✓
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setInlineEditingSessionIdx(null)}
-                            title="إلغاء"
-                            style={{
-                              fontSize: '0.65rem',
-                              padding: '1px 4px',
-                              backgroundColor: '#e5e7eb',
-                              color: '#374151',
-                              border: 'none',
-                              borderRadius: '4px',
-                              cursor: 'pointer',
-                              fontWeight: 700
-                            }}
-                          >
-                            ✕
-                          </button>
-                        </div>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setInlineEditingSessionIdx(i);
-                          setInlineEditingDateVal(formattedDate || d || '');
-                        }}
-                        style={{
-                          fontSize: '0.68rem',
-                          color: isToday ? 'var(--md-sys-color-primary)' : 'var(--md-sys-color-on-surface-variant)',
-                          fontWeight: isToday || isSelected ? 700 : 600,
-                          direction: 'ltr',
-                          unicodeBidi: 'plaintext',
-                          fontFamily: 'monospace',
-                          letterSpacing: '0.3px',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: '3px',
-                          background: 'transparent',
-                          border: '1px dashed transparent',
-                          borderRadius: '4px',
-                          padding: '1px 4px',
-                          cursor: 'pointer'
-                        }}
-                        onMouseEnter={(e) => {
-                          e.currentTarget.style.borderColor = 'var(--md-sys-color-primary)';
-                          e.currentTarget.style.backgroundColor = 'var(--md-sys-color-surface)';
-                        }}
-                        onMouseLeave={(e) => {
-                          e.currentTarget.style.borderColor = 'transparent';
-                          e.currentTarget.style.backgroundColor = 'transparent';
-                        }}
-                        title="انقر لتعديل تاريخ هذه الحصة مباشرة (مع تحديث تلقائي للحصص التالية)"
-                      >
-                        <span>{formattedDate || d || `حصة ${i + 1}`}</span>
-                        <span style={{ fontSize: '0.6rem', opacity: 0.7 }}>✏️</span>
-                      </button>
-                    )}
+                    <div
+                      style={{
+                        fontSize: '0.68rem',
+                        color: isToday ? 'var(--md-sys-color-primary)' : 'var(--md-sys-color-outline)',
+                        fontWeight: isToday || isSelected ? 700 : 500,
+                        direction: 'ltr',
+                        unicodeBidi: 'plaintext',
+                        fontFamily: 'monospace',
+                        letterSpacing: '0.3px',
+                        display: 'block'
+                      }}
+                      title={formattedDate || d}
+                    >
+                      {formattedDate || d || `حصة ${i + 1}`}
+                    </div>
                     {isToday && (
                       <div style={{ fontSize: '0.6rem', color: 'var(--md-sys-color-primary)', fontWeight: 700 }}>
                         (اليوم)
