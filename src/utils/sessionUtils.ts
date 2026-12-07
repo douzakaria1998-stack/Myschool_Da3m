@@ -559,6 +559,56 @@ export function getDefaultSessionIndex(group: GroupSheet, today: Date = new Date
 }
 
 /**
+ * Resolves the exact session index (0-based) where a student's payment should be recorded:
+ * 1. If today's date matches one of group.sessionDates, use that session index.
+ * 2. Otherwise, if the student has attended any session ('P' / 'ح'), use the latest session index they studied.
+ * 3. Otherwise, if the group has attendance recorded in any session, use the group's latest active session index.
+ * 4. Fall back to 0 (Session 1).
+ */
+export function resolvePaymentSessionIndex(
+  group?: GroupSheet,
+  student?: StudentRecord,
+  today: Date = new Date()
+): number {
+  const sessionCount =
+    group?.sessionDates?.length ||
+    group?.sessionCount ||
+    student?.payments?.length ||
+    student?.attendance?.length ||
+    4;
+  const maxIdx = Math.max(0, sessionCount - 1);
+
+  // 1. Today matches a scheduled session date of the group
+  if (group && Array.isArray(group.sessionDates)) {
+    const todayIndex = group.sessionDates.findIndex((d) => isSessionDateToday(d, today));
+    if (todayIndex !== -1) {
+      return Math.min(maxIdx, Math.max(0, todayIndex));
+    }
+  }
+
+  // 2. Latest session that this specific student actually studied ('P' / 'ح')
+  if (student && Array.isArray(student.attendance)) {
+    for (let i = Math.min(maxIdx, student.attendance.length - 1); i >= 0; i--) {
+      const val = String(student.attendance[i] || '').trim().toUpperCase();
+      if (val === 'P' || val === 'ح' || val === 'N') {
+        return i;
+      }
+    }
+  }
+
+  // 3. Latest session that the group has reached (any student attendance)
+  if (group) {
+    const lastAttIndex = getLastSessionWithAttendance(group.students, sessionCount);
+    if (lastAttIndex !== -1) {
+      return Math.min(maxIdx, Math.max(0, lastAttIndex));
+    }
+  }
+
+  // 4. Default to Session 1 (index 0)
+  return 0;
+}
+
+/**
  * Checks whether a group is active today:
  * 1. Strict Priority: If the group has configured sessionDates,
  *    it is active today IF AND ONLY IF today's calendar date matches one of its session dates!

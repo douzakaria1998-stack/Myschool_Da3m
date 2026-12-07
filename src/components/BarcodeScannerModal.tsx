@@ -53,6 +53,7 @@ import {
   formatGroupTime,
   getTodayArabicDayName,
   getDefaultSessionIndex,
+  resolvePaymentSessionIndex,
   getLastSessionWithAttendance,
   findCoveringMatch,
   normalizeSubjectName,
@@ -2141,7 +2142,9 @@ export default function BarcodeScannerModal({ initialGroupId, onClose, isScreen 
     if (created) {
       const payNum = parseFloat(addInitialPay);
       if (!isNaN(payNum) && payNum > 0) {
-        updatePayment(targetGid, created.rowId, 0, payNum);
+        const targetGroupForAdd = data.groupData[targetGid];
+        const addSessionIdx = resolvePaymentSessionIndex(targetGroupForAdd, undefined, new Date());
+        updatePayment(targetGid, created.rowId, addSessionIdx, payNum);
       }
       playSuccessChime();
       setAddSuccess({
@@ -2170,12 +2173,16 @@ export default function BarcodeScannerModal({ initialGroupId, onClose, isScreen 
 
     const targetGroup = data.groupData[groupId];
     const sessionCount = targetGroup?.sessionDates?.length || targetGroup?.sessionCount || 4;
-    const paySessionIdx = targetGroup ? getDefaultSessionIndex(targetGroup, new Date()) : 0;
+    const paySessionIdx = Math.min(
+      sessionCount - 1,
+      Math.max(0, resolvePaymentSessionIndex(targetGroup, student, new Date()))
+    );
     const paySessionDate = targetGroup?.sessionDates?.[paySessionIdx]
       ? formatToYYYYMMDD(targetGroup.sessionDates[paySessionIdx])
       : undefined;
     const currentPayments = Array.isArray(student.payments) ? [...student.payments] : Array(sessionCount).fill('');
-    currentPayments[0] = (parseFloat(String(currentPayments[0] || 0)) || 0) + amountNum;
+    while (currentPayments.length < sessionCount) currentPayments.push('');
+    currentPayments[paySessionIdx] = (parseFloat(String(currentPayments[paySessionIdx] || 0)) || 0) + amountNum;
     updateStudentFullFinances(groupId, student.rowId, currentPayments, student.discount);
 
     playSuccessChime();

@@ -36,6 +36,7 @@ import {
   getUpcomingSessionDate,
   sortGroupsActiveFirstOldToNew,
   getDefaultSessionIndex,
+  resolvePaymentSessionIndex,
   getSeriesPrefix,
   getNextSeriesPrefix,
   buildGgid
@@ -117,7 +118,7 @@ interface AppContextType {
   recordMultiGroupPayment: (
     studentIdentifier: { name: string; barcode?: string; phone?: string; discount?: DiscountType },
     payments: { groupId: string; paymentAmount: number | string }[]
-  ) => { groupId: string; rowId: number; fee: number; paidNow: number; totalReceived: number; debt: number }[];
+  ) => { groupId: string; rowId: number; fee: number; paidNow: number; totalReceived: number; debt: number; sessionIndex?: number }[];
   deleteStudent: (groupId: string, rowId: number) => void;
   deleteStudentGlobally: (params: { name: string; barcode?: string; phone?: string; groupIds?: string[] }) => void;
   restoreStudent: (archiveId: string) => boolean;
@@ -1014,24 +1015,17 @@ const sanitizeData = (centerData: CenterData): { cleaned: CenterData; changed: b
       while (payments.length < 4) payments.push('');
       if ((s.attendance || []).length !== 4) changed = true;
 
-      // Consolidate per-session payment fragmentation (e.g. 625 per session) into single cycle payment
+      // Consolidate legacy per-session 625 fragmentation across multiple slots (never move a single payment from session 2/3/4 to session 1)
       const pNum = payments.map((x) => (x === '' || isNaN(Number(x)) ? 0 : Number(x)));
-      if (pNum.some((x) => x === 625)) {
+      const nonZero = pNum.filter((x) => x > 0);
+      if (nonZero.length > 1 && pNum.every((x) => x === 0 || x === 625)) {
         const groupFee = gSheet.studentFee || (targetType.includes('10000') ? 10000 : 2500);
-        if (pNum[0] === groupFee) {
-          payments = [groupFee, '', '', ''];
-          changed = true;
-        } else {
-          const nonZero = pNum.filter((x) => x > 0);
-          const total = pNum.reduce((a, b) => a + b, 0);
-          if (total >= groupFee) {
-            payments = [groupFee, '', '', ''];
-            changed = true;
-          } else if (total > 0 && (nonZero.length > 1 || pNum[0] === 0)) {
-            payments = [total, '', '', ''];
-            changed = true;
-          }
-        }
+        const total = pNum.reduce<number>((a, b) => a + b, 0);
+        const latestSlot = pNum.reduce<number>((lastIdx, val, idx) => (val > 0 ? idx : lastIdx), 0);
+        const consolidated: (number | string)[] = ['', '', '', ''];
+        consolidated[latestSlot] = total >= groupFee ? groupFee : total;
+        payments = consolidated;
+        changed = true;
       }
 
       let barcode = s.barcode?.trim();
@@ -3217,10 +3211,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         .reduce((max, d) => Math.max(max, d.student?.rowId || 0), 0);
       const rowId = Math.max(maxExistingRowId, maxDeletedRowId) + 1;
 
+      const targetSessionIdx = Math.min(
+        sessionCount - 1,
+        Math.max(0, resolvePaymentSessionIndex(group, undefined, new Date()))
+      );
       const initialPayments: (number | string)[] = Array(sessionCount).fill('');
       const payNum = Number(paymentAmount) || 0;
       if (payNum > 0) {
-        initialPayments[0] = payNum;
+        initialPayments[targetSessionIdx] = payNum;
       }
 
       const newStudentRaw: StudentRecord = {
@@ -3266,7 +3264,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           studentName: studentInfo.name.trim(),
           studentPhone: studentInfo.phone ? studentInfo.phone.trim() : '',
           studentBarcode: resolvedBarcode,
-          sessionIndex: 0,
+          sessionIndex: targetSessionIdx,
           amount: payNum,
           source: 'multi_group'
         });
@@ -3287,10 +3285,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const recordMultiGroupPayment = (
     studentIdentifier: { name: string; barcode?: string; phone?: string; discount?: DiscountType },
     payments: { groupId: string; paymentAmount: number | string }[]
-  ): { groupId: string; rowId: number; fee: number; paidNow: number; totalReceived: number; debt: number }[] => {
+  ): { groupId: string; rowId: number; fee: number; paidNow: number; totalReceived: number; debt: number; sessionIndex?: number }[] => {
     const currentData = dataRef.current;
     const updatedGroupData = { ...currentData.groupData };
-    const results: { groupId: string; rowId: number; fee: number; paidNow: number; totalReceived: number; debt: number }[] = [];
+    const results: { groupId: string; rowId: number; fee: number; paidNow: number; totalReceived: number; debt: number; sessionIndex: number }[] = [];
     const cleanName = studentIdentifier.name.trim();
     const cleanNormName = normalizeArabicName(cleanName);
     const barcodeUpper = studentIdentifier.barcode?.trim().toUpperCase();
@@ -3339,6 +3337,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const newPayments = [...(currentStudent.payments || [])];
         while (newPayments.length < sessionCount) newPayments.push('');
 
+        const targetIdx = Math.min(
+          sessionCount - 1,
+          Math.max(0, resolvePaymentSessionIndex(group, currentStudent, new Date()))
+        );
+
         if (payNum > 0) {
           const existingReceived = (currentStudent.payments || []).reduce<number>((sum, p) => {
             const val = typeof p === 'number' ? p : parseFloat(String(p));
@@ -3349,9 +3352,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           if (currentStudent.debt === 0 && existingReceived >= payNum && existingReceived > 0) {
             // Already paid, do not duplicate
           } else {
-            // Find first session with 0/empty payment, or add to session 0
-            let targetIdx = newPayments.findIndex((p) => p === '' || p === 0 || p === '0');
-            if (targetIdx === -1) targetIdx = 0;
+            // Place payment into the synchronized session slot (today's session / latest studied session)
             const currentP = Number(newPayments[targetIdx]) || 0;
             newPayments[targetIdx] = currentP + payNum;
           }
@@ -3374,7 +3375,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           fee: calculated.fee,
           paidNow: payNum,
           totalReceived: calculated.totalReceived,
-          debt: calculated.debt
+          debt: calculated.debt,
+          sessionIndex: targetIdx
         });
       } else {
         // Enroll student in this group
@@ -3384,9 +3386,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           .reduce((max, d) => Math.max(max, d.student?.rowId || 0), 0);
         const rowId = Math.max(maxExistingRowId, maxDeletedRowId) + 1;
 
+        const targetIdx = Math.min(
+          sessionCount - 1,
+          Math.max(0, resolvePaymentSessionIndex(group, undefined, new Date()))
+        );
         const initialPayments: (number | string)[] = Array(sessionCount).fill('');
         if (payNum > 0) {
-          initialPayments[0] = payNum;
+          initialPayments[targetIdx] = payNum;
         }
 
         const newStudentRaw: StudentRecord = {
@@ -3418,7 +3424,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           fee: calculated.fee,
           paidNow: payNum,
           totalReceived: calculated.totalReceived,
-          debt: calculated.debt
+          debt: calculated.debt,
+          sessionIndex: targetIdx
         });
       }
     });
@@ -3441,7 +3448,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           studentName: cleanName,
           studentPhone: resolvedPhone,
           studentBarcode: resolvedBarcode,
-          sessionIndex: 0,
+          sessionIndex: r.sessionIndex,
           amount: r.paidNow,
           source: 'multi_group'
         });

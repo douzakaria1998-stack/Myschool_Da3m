@@ -4,7 +4,7 @@ import React, { useState, useMemo } from 'react';
 import { StudentRecord, DiscountType, DiscountDuration } from '../types';
 import { useApp, calcStudentFinancesPure } from '../context/AppContext';
 import { X, Check, Printer, AlertCircle, Receipt, Trash2, RotateCcw, AlertTriangle } from 'lucide-react';
-import { formatToYYYYMMDD, isSessionDateToday, getDefaultSessionIndex } from '../utils/sessionUtils';
+import { formatToYYYYMMDD, isSessionDateToday, getDefaultSessionIndex, resolvePaymentSessionIndex } from '../utils/sessionUtils';
 import { sanitizePrintTitle } from '../utils/printTitleUtils';
 import { saveReceiptPdfToServer } from '../utils/receiptSaveUtils';
 import { printHtmlSafely } from '../utils/printUtils';
@@ -570,7 +570,11 @@ export default function StudentPaymentModal({ groupId, student, onClose }: Props
                       type="button"
                       onClick={() => {
                         const next = Array(sessionCount).fill('');
-                        next[0] = livePreview.fee;
+                        const targetSlot = Math.min(
+                          sessionCount - 1,
+                          Math.max(0, resolvePaymentSessionIndex(group, student, new Date()))
+                        );
+                        next[targetSlot] = livePreview.fee;
                         setPayments(next);
                       }}
                       className="m3-btn m3-btn-sm"
@@ -584,7 +588,7 @@ export default function StudentPaymentModal({ groupId, student, onClose }: Props
                         borderRadius: 'var(--md-shape-sm)',
                         cursor: 'pointer'
                       }}
-                      title="تسديد كامل الاشتراك الشهري في الدفعة الأولى"
+                      title="تسديد كامل الاشتراك الشهري في الحصة الموافقة"
                     >
                       ⚡ تسديد كامل الاشتراك ({livePreview.fee.toLocaleString()} دج)
                     </button>
@@ -595,7 +599,11 @@ export default function StudentPaymentModal({ groupId, student, onClose }: Props
                       onClick={() => {
                         const total = payments.reduce<number>((sum, p) => sum + (Number(p) || 0), 0);
                         const next = Array(sessionCount).fill('');
-                        next[0] = total;
+                        const targetSlot = Math.min(
+                          sessionCount - 1,
+                          Math.max(0, resolvePaymentSessionIndex(group, student, new Date()))
+                        );
+                        next[targetSlot] = total;
                         setPayments(next);
                       }}
                       className="m3-btn m3-btn-sm"

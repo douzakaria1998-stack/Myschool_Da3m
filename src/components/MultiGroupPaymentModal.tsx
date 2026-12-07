@@ -20,7 +20,7 @@ import {
   UserCheck
 } from 'lucide-react';
 import { normalizeArabicName, getBarcodeCandidates } from '../utils/barcodeUtils';
-import { isSummaryRow, isVipGroupId, normalizeSubjectName, getDefaultSessionIndex, formatToYYYYMMDD } from '../utils/sessionUtils';
+import { isSummaryRow, isVipGroupId, normalizeSubjectName, getDefaultSessionIndex, resolvePaymentSessionIndex, formatToYYYYMMDD } from '../utils/sessionUtils';
 import { playSuccessChime } from '../utils/soundUtils';
 import { sanitizePrintTitle } from '../utils/printTitleUtils';
 import { normalizeScannedBarcode } from '../utils/barcodeUtils';
@@ -616,7 +616,7 @@ export default function MultiGroupPaymentModal({
 
   // Build Combined Unified Receipt HTML & trigger local auto-save
   const buildCombinedReceiptDocument = (
-    results: { groupId: string; rowId: number; fee: number; paidNow: number; totalReceived: number; debt: number }[]
+    results: { groupId: string; rowId: number; fee: number; paidNow: number; totalReceived: number; debt: number; sessionIndex?: number }[]
   ): { html: string; title: string } | null => {
     if (!selectedStudent) return null;
 
@@ -701,7 +701,16 @@ export default function MultiGroupPaymentModal({
           .map((rec) => {
             const g = data.groups.find((grp) => grp.id === rec.groupId);
             const gSheet = data.groupData[rec.groupId];
-            const sIdx = gSheet ? getDefaultSessionIndex(gSheet, new Date()) : 0;
+            const matchedStu = gSheet?.students?.find(
+              (s) =>
+                (rec.rowId > 0 && s.rowId === rec.rowId) ||
+                (selectedStudent.barcode && s.barcode && s.barcode.toUpperCase() === selectedStudent.barcode.toUpperCase()) ||
+                normalizeArabicName(s.name) === normalizeArabicName(selectedStudent.name)
+            );
+            const sIdx =
+              typeof rec.sessionIndex === 'number'
+                ? rec.sessionIndex
+                : resolvePaymentSessionIndex(gSheet, matchedStu, new Date());
             const sTotal = gSheet?.sessionDates?.length || gSheet?.sessionCount || 4;
             const sDate = gSheet?.sessionDates?.[sIdx] ? formatToYYYYMMDD(gSheet.sessionDates[sIdx]) : '';
             const amountStr = rec.paidNow > 0
@@ -807,7 +816,16 @@ export default function MultiGroupPaymentModal({
           .map((rec) => {
             const g = data.groups.find((grp) => grp.id === rec.groupId);
             const gSheet = data.groupData[rec.groupId];
-            const sIdx = gSheet ? getDefaultSessionIndex(gSheet, new Date()) : 0;
+            const matchedStu = gSheet?.students?.find(
+              (s) =>
+                (rec.rowId > 0 && s.rowId === rec.rowId) ||
+                (selectedStudent.barcode && s.barcode && s.barcode.toUpperCase() === selectedStudent.barcode.toUpperCase()) ||
+                normalizeArabicName(s.name) === normalizeArabicName(selectedStudent.name)
+            );
+            const sIdx =
+              typeof rec.sessionIndex === 'number'
+                ? rec.sessionIndex
+                : resolvePaymentSessionIndex(gSheet, matchedStu, new Date());
             const sTotal = gSheet?.sessionDates?.length || gSheet?.sessionCount || 4;
             const sDate = gSheet?.sessionDates?.[sIdx] ? formatToYYYYMMDD(gSheet.sessionDates[sIdx]) : '';
             const amountDisplay = rec.paidNow > 0 ? rec.paidNow : rec.totalReceived;
