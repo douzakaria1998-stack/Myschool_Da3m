@@ -366,13 +366,26 @@ function mergeAttendanceSafely(remote: CenterData, local: CenterData): CenterDat
   if (!remote || !remote.groupData) return local || remote;
   if (!local || !local.groupData) return remote;
 
-  // 1. Authoritative Deleted Groups Tombstones
+  // Determine timestamp authority first so newer recreated/renewed groups are never killed by stale tombstones
+  const remoteTime = (remote as any)._last_modified_at || (remote as any)._saved_at || 0;
+  const localTime = (local as any)._last_modified_at || 0;
+  const isLocalNewer = localTime > remoteTime;
+  const primaryForTombstones = isLocalNewer ? local : remote;
+  const primaryDeletedSet = new Set(
+    (primaryForTombstones.deletedGroups || []).map((g) => g.trim().toUpperCase())
+  );
+
+  // 1. Authoritative Deleted Groups Tombstones (never tombstone BEM13/BEM14 or a group alive in primary snapshot)
   const mergedDeletedGroups = Array.from(
     new Set([
       ...(remote.deletedGroups || []).map((g) => g.trim().toUpperCase()),
       ...(local.deletedGroups || []).map((g) => g.trim().toUpperCase())
     ])
-  );
+  ).filter((gid) => {
+    if (gid === 'BEM13' || gid === 'BEM14') return false;
+    const isAliveInPrimary = Boolean(primaryForTombstones.groupData?.[gid]) && !primaryDeletedSet.has(gid);
+    return !isAliveInPrimary;
+  });
   const isGroupDeleted = (gid: string) => mergedDeletedGroups.includes((gid || '').trim().toUpperCase());
 
   // 2. Authoritative Deleted Students Tombstones
@@ -387,11 +400,6 @@ function mergeAttendanceSafely(remote: CenterData, local: CenterData): CenterDat
       mergedDeletedStudents.push(item);
     }
   });
-
-  // Determine timestamp authority
-  const remoteTime = (remote as any)._last_modified_at || (remote as any)._saved_at || 0;
-  const localTime = (local as any)._last_modified_at || 0;
-  const isLocalNewer = localTime > remoteTime;
 
   // Designate primary (authoritative newer snapshot) and secondary
   const primary = isLocalNewer ? local : remote;
@@ -603,6 +611,7 @@ const autoRenewEndedGroups = (centerData: CenterData): { updated: CenterData; ch
 
   let workingGroups = [...groups];
   const workingGroupData = { ...groupData };
+  const renewedIds = new Set<string>();
   let changed = false;
 
   const sortedSeriesEntries = Array.from(bySeries.entries()).sort((a, b) => a[0].localeCompare(b[0]));
@@ -738,13 +747,18 @@ const autoRenewEndedGroups = (centerData: CenterData): { updated: CenterData; ch
 
     workingGroups = [...workingGroups, newMeta];
     workingGroupData[newId] = newSheet;
+    renewedIds.add(newId.trim().toUpperCase());
     changed = true;
   }
 
   if (!changed) return { updated: centerData, changed: false };
+  const cleanedDeletedAfterRenew = (centerData.deletedGroups || []).filter(
+    (g) => !renewedIds.has(g.trim().toUpperCase())
+  );
   return {
     updated: {
       ...centerData,
+      deletedGroups: cleanedDeletedAfterRenew,
       groups: workingGroups,
       groupData: workingGroupData
     },
@@ -756,19 +770,13 @@ const sanitizeData = (centerData: CenterData): { cleaned: CenterData; changed: b
   let changed = false;
   const newGroupData: Record<string, GroupSheet> = {};
   const idMap: Record<string, string> = {};
-  const deletedGroupSet = new Set((centerData.deletedGroups || []).map((g) => g.trim().toUpperCase()));
-
-  // Remove empty premature/stopped auto-created groups from local/cloud state if they have no attendance or payments
-  for (const legacyAutoId of ['BAC53', 'BEM11', 'BAC56', 'BAC57', 'BAC61', 'BEM13', 'BEM14']) {
-    const sheet = centerData.groupData?.[legacyAutoId];
-    if (sheet) {
-      const hasAtt = (sheet.students || []).some((s) => (s.attendance || []).some((a) => a !== ''));
-      const hasPay = (sheet.students || []).some((s) => (s.payments || []).some((p) => Number(p) > 0));
-      if (!hasAtt && !hasPay) {
-        deletedGroupSet.add(legacyAutoId);
-        changed = true;
-      }
-    }
+  const deletedGroupSet = new Set(
+    (centerData.deletedGroups || [])
+      .map((g) => g.trim().toUpperCase())
+      .filter((g) => g !== 'BEM13' && g !== 'BEM14')
+  );
+  if ((centerData.deletedGroups || []).some((g) => g.trim().toUpperCase() === 'BEM13' || g.trim().toUpperCase() === 'BEM14')) {
+    changed = true;
   }
 
   // Build global 1-to-1 bijection of student names to unique barcodes
@@ -1218,12 +1226,14 @@ const sanitizeData = (centerData: CenterData): { cleaned: CenterData; changed: b
 
     if (!seenIds.has(cleanId)) {
       seenIds.add(cleanId);
-      cleanGroups.push({ ...g, id: cleanId, level: groupLevel, status: cleanStatus, sessionCount: 4, isVip: isGroupVip, type: groupType });
+      const syncedDates = newGroupData[cleanId]?.sessionDates || g.sessionDates;
+      cleanGroups.push({ ...g, id: cleanId, level: groupLevel, status: cleanStatus, sessionCount: 4, sessionDates: syncedDates, isVip: isGroupVip, type: groupType });
     } else {
       // Duplicate ID detected - assign next ascending ID!
       const uniqueId = getNextGroupId(isGroupVip, cleanGroups, groupLevel);
       seenIds.add(uniqueId);
-      cleanGroups.push({ ...g, id: uniqueId, level: groupLevel, status: cleanStatus, sessionCount: 4, isVip: isGroupVip, type: groupType });
+      const syncedDates = newGroupData[uniqueId]?.sessionDates || g.sessionDates;
+      cleanGroups.push({ ...g, id: uniqueId, level: groupLevel, status: cleanStatus, sessionCount: 4, sessionDates: syncedDates, isVip: isGroupVip, type: groupType });
       changed = true;
     }
   }
@@ -4178,12 +4188,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const group = data.groupData[groupId];
     if (!group) return;
 
-    const newSessionCount = fields.sessionCount || group.sessionCount || group.sessionDates.length || 8;
+    const newSessionCount = fields.sessionCount || group.sessionCount || group.sessionDates.length || 4;
     const dayChanged = Boolean(fields.day1 && fields.day1 !== group.day1);
     const day2Changed = Boolean(fields.day2 !== undefined && fields.day2 !== group.day2);
-    let newSessionDates = [...group.sessionDates];
+    const explicitDatesProvided = Array.isArray(fields.sessionDates) && fields.sessionDates.length > 0;
+    let newSessionDates = explicitDatesProvided
+      ? fields.sessionDates!.map((d) => formatToYYYYMMDD(d) || d)
+      : [...group.sessionDates];
 
-    if (dayChanged || day2Changed) {
+    if (!explicitDatesProvided && (dayChanged || day2Changed)) {
       const effectiveDay1 = fields.day1 || group.day1 || 'السبت';
       const effectiveDay2 = fields.day2 !== undefined ? fields.day2 : group.day2;
       // When study days change, preserve completed/past sessions historically and only update upcoming sessions
@@ -4272,8 +4285,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return g;
     });
 
+    const cleanedDeletedForUpdate = (currentData.deletedGroups || []).filter(
+      (g) => g.trim().toUpperCase() !== groupId.trim().toUpperCase()
+    );
+
     persistData({
       ...currentData,
+      deletedGroups: cleanedDeletedForUpdate,
       groups: updatedGroupsMeta,
       groupData: {
         ...currentData.groupData,
@@ -4578,8 +4596,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       g.id === groupId ? { ...g, sessionCount: dates.length, sessionDates: dates } : g
     );
 
+    const cleanedDeletedForUpdate = (currentData.deletedGroups || []).filter(
+      (g) => g.trim().toUpperCase() !== groupId.trim().toUpperCase()
+    );
+
     persistData({
       ...currentData,
+      deletedGroups: cleanedDeletedForUpdate,
       groups: updatedGroupsMeta,
       groupData: {
         ...currentData.groupData,

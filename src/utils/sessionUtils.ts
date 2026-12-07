@@ -181,10 +181,12 @@ export function getNextSessionDateAfter(
       nextDate.setDate(lastDate.getDate() + 7);
     }
 
-    // If nextDate is in the deep past (older than today), advance it forward to upcoming
+    // Only jump to upcoming today if nextDate is more than 45 days in the past (ancient archived group);
+    // for recently ended cycles (e.g. ended Nov 20 -> next Friday Nov 27), preserve continuous weekly progression!
     const todayMidnight = new Date();
     todayMidnight.setHours(0, 0, 0, 0);
-    if (nextDate.getTime() < todayMidnight.getTime()) {
+    const FORTY_FIVE_DAYS_MS = 45 * 24 * 60 * 60 * 1000;
+    if (todayMidnight.getTime() - nextDate.getTime() > FORTY_FIVE_DAYS_MS) {
       return getUpcomingSessionDate(day1Name, new Date(), false);
     }
 
