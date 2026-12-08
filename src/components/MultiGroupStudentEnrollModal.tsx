@@ -16,11 +16,11 @@ import {
 } from 'lucide-react';
 import { getGroupStatus, isGroupActive, isVipGroupId, resolvePaymentSessionIndex, formatToYYYYMMDD } from '../utils/sessionUtils';
 import { sanitizePrintTitle } from '../utils/printTitleUtils';
-import { saveReceiptPdfToServer, saveBatchReceiptsPdfToServer } from '../utils/receiptSaveUtils';
+import { saveReceiptPdfToServer } from '../utils/receiptSaveUtils';
 import {
   ThermalReceiptData,
   buildThermalReceiptDocumentHtml,
-  buildThermalBatchDocumentHtml,
+  buildCombinedThermalDocumentHtml,
   printHtmlSafely
 } from '../utils/printUtils';
 
@@ -316,18 +316,13 @@ export default function MultiGroupStudentEnrollModal({ isOpen, onClose }: Props)
         return;
       }
 
-      saveBatchReceiptsPdfToServer(
-        thermalReceipts.map((r) => {
-          const rTitle = sanitizePrintTitle(`${r.studentName} - ${r.receiptNo}`) || `وصل حراري - ${r.studentName}`;
-          return {
-            html: buildThermalReceiptDocumentHtml(r, rTitle),
-            filename: `وصل_${r.studentName}_${r.groupId}_${r.receiptNo}`,
-            folderDate
-          };
-        })
-      );
-      const batchDocHtml = buildThermalBatchDocumentHtml(thermalReceipts, printDocTitle);
-      printHtmlSafely(batchDocHtml, printDocTitle);
+      const combinedDocHtml = buildCombinedThermalDocumentHtml(thermalReceipts, printDocTitle);
+      saveReceiptPdfToServer({
+        html: combinedDocHtml,
+        filename: `وصل_تسجيل_${studentName.trim()}_${receiptNo}`,
+        folderDate
+      });
+      printHtmlSafely(combinedDocHtml, printDocTitle);
       return;
     }
 
@@ -366,7 +361,7 @@ export default function MultiGroupStudentEnrollModal({ isOpen, onClose }: Props)
             <meta charset="utf-8" />
             <title>${printDocTitle}</title>
             <style>
-              /* Thick fonts for clear printing */ body, body * { font-weight: 800 !important; } h1, h2, h3, strong, b, th { font-weight: 900 !important; }
+              /* Thin fonts for printing */ body, body * { font-weight: 400 !important; }
               @page { size: A4; margin: 15mm; }
               * { box-sizing: border-box; }
               body {

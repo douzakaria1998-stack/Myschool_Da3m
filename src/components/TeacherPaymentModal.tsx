@@ -394,7 +394,7 @@ export default function TeacherPaymentModal({ teacher, stats, onClose, specificG
           <meta charset="utf-8" />
           <title>${voucherTitle}</title>
           <style>
-              /* Thick fonts for clear printing */ body, body * { font-weight: 800 !important; } h1, h2, h3, strong, b, th { font-weight: 900 !important; }
+              /* Thin fonts for printing */ body, body * { font-weight: 400 !important; }
             @page {
               size: A4 landscape;
               margin: 6mm 8mm;

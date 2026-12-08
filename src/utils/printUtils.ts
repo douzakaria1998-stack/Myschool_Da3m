@@ -85,11 +85,13 @@ const THERMAL_RECEIPT_BASE_STYLES = `
   }
   .receipt-container { width: 100%; }
   .center { text-align: center; }
-  /* Thick, high-contrast text everywhere so thermal prints are clear */
-  body, body * { font-weight: 900 !important; color: #000 !important; -webkit-text-stroke: 0.3px #000; }
-  .divider { width: 100%; border-top: 1.5px dashed #000; margin: 6px 0; }
+  /* Thin, regular-weight text everywhere (no bold) */
+  body, body * { font-weight: 400 !important; color: #000 !important; -webkit-text-stroke: 0 !important; }
+  .divider { width: 100%; border-top: 1px dashed #000; margin: 6px 0; }
   .flex-row { width: 100%; display: flex; justify-content: space-between; align-items: center; margin: 3px 0; font-size: 12.5px; }
-  .student-name { font-size: 22px; line-height: 1.3; margin: 6px 0; -webkit-text-stroke: 0.5px #000; }
+  .student-name { font-size: 20px; line-height: 1.3; margin: 6px 0; }
+  .group-box { border: 1px solid #000; border-radius: 3px; padding: 4px 5px; margin: 5px 0; }
+  .group-box .flex-row { margin: 2px 0; font-size: 12px; }
   .barcode { font-family: monospace; letter-spacing: 2px; text-align: center; margin: 10px 0 4px; font-size: 13px; }
   .cut-line { text-align: center; font-size: 10px; margin-top: 10px; }
 `;
@@ -145,6 +147,91 @@ export function buildThermalBatchDocumentHtml(receipts: ThermalReceiptData[], ti
 }
 
 let activePrintIframe: HTMLIFrameElement | null = null;
+
+/**
+ * ONE combined receipt for a single student paying several groups at once
+ * (all groups listed together on the same paper, printed as a single job).
+ */
+export function buildCombinedThermalDocumentHtml(receipts: ThermalReceiptData[], title: string): string {
+  if (receipts.length === 0) return '';
+  if (receipts.length === 1) {
+    return buildThermalReceiptDocumentHtml(receipts[0], title);
+  }
+  const first = receipts[0];
+  const totalFee = receipts.reduce((s, r) => s + (Number(r.totalFee) || 0), 0);
+  const totalPaid = receipts.reduce((s, r) => s + (Number(r.totalPaid) || 0), 0);
+  const totalDebt = receipts.reduce((s, r) => s + (r.balance < 0 ? Math.abs(r.balance) : 0), 0);
+  const logoSrc = `${typeof window !== 'undefined' ? window.location.origin : ''}/logo.svg`;
+
+  const groupsHtml = receipts
+    .map((r) => {
+      const debt = r.balance < 0 ? Math.abs(r.balance) : 0;
+      return `
+        <div class="group-box">
+          <div class="flex-row">
+            <span>الفوج: ${r.groupId}</span>
+            <span>المادة: ${r.subject}</span>
+          </div>
+          <div class="flex-row">
+            <span>الأستاذ: ${r.teacherName || '—'}</span>
+          </div>
+          ${r.sessionNumber ? `<div class="flex-row"><span>الحصة: الحصة ${r.sessionNumber}${r.totalSessions ? ` من ${r.totalSessions}` : ''}</span>${r.sessionDate ? `<span>(${r.sessionDate})</span>` : ''}</div>` : ''}
+          <div class="flex-row">
+            <span>المبلغ: ${r.totalFee} دج</span>
+            <span>المسدد: ${r.totalPaid} دج</span>
+          </div>
+          <div class="flex-row">
+            <span>الوضعية:</span>
+            <span>${debt > 0 ? `متبقي: ${debt} دج` : 'مسدد بالكامل ✓'}</span>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+
+  return `
+    <!DOCTYPE html>
+    <html dir="rtl" lang="ar">
+      <head>
+        <meta charset="utf-8" />
+        <title>${title}</title>
+        <style>
+          ${THERMAL_RECEIPT_BASE_STYLES}
+        </style>
+      </head>
+      <body>
+        <div class="receipt-container">
+          <div class="center" style="margin-bottom: 4px;">
+            <img src="${logoSrc}" alt="شعار المؤسسة" style="height: 46px; max-width: 65mm; object-fit: contain; display: block; margin: 0 auto; filter: grayscale(100%);" />
+          </div>
+          <div class="center" style="font-size: 11px;">${first.academicYear || ''}</div>
+          <div class="divider"></div>
+          <div class="center" style="font-size: 13px; margin: 6px 0 4px;">وصل تسديد المستحقات (${receipts.length} أفواج)</div>
+          <div class="center" style="font-size: 10.5px;">${first.date} ${first.time}</div>
+          <div class="divider"></div>
+          <div class="center student-name">${first.studentName}</div>
+          <div class="divider"></div>
+          ${groupsHtml}
+          <div class="divider"></div>
+          <div class="flex-row">
+            <span>المبلغ الإجمالي:</span>
+            <span>${totalFee} دج</span>
+          </div>
+          <div class="flex-row">
+            <span>مجموع المسدد:</span>
+            <span>${totalPaid} دج</span>
+          </div>
+          <div class="divider"></div>
+          <div class="flex-row" style="font-size: 13px;">
+            <span>الوضعية:</span>
+            <span>${totalDebt > 0 ? `متبقي: ${totalDebt} دج` : 'مسدد بالكامل ✓'}</span>
+          </div>
+          <div class="barcode">*${receipts.map((r) => r.groupId).join(' / ')}*</div>
+        </div>
+      </body>
+    </html>
+  `;
+}
 
 /**
  * Prints an HTML document cleanly via a hidden same-tab iframe instead of window.open().

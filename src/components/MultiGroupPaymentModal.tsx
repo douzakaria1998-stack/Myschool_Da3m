@@ -25,7 +25,7 @@ import { playSuccessChime } from '../utils/soundUtils';
 import { sanitizePrintTitle } from '../utils/printTitleUtils';
 import { normalizeScannedBarcode } from '../utils/barcodeUtils';
 import { saveReceiptPdfToServer, saveBatchReceiptsPdfToServer } from '../utils/receiptSaveUtils';
-import { printHtmlSafely, ThermalReceiptData, buildThermalReceiptDocumentHtml, buildThermalBatchDocumentHtml } from '../utils/printUtils';
+import { printHtmlSafely, ThermalReceiptData, buildThermalReceiptDocumentHtml, buildCombinedThermalDocumentHtml } from '../utils/printUtils';
 import { DiscountType, DiscountDuration } from '../types';
 import DiscountEditorControl, { formatDiscountLabel } from './DiscountEditorControl';
 
@@ -695,19 +695,14 @@ export default function MultiGroupPaymentModal({
         return { html: singleHtml, title: printDocTitle };
       }
 
-      saveBatchReceiptsPdfToServer(
-        thermalReceipts.map((r) => {
-          const rTitle =
-            sanitizePrintTitle(`${r.studentName} - ${r.receiptNo}`) || `وصل حراري - ${r.studentName}`;
-          return {
-            html: buildThermalReceiptDocumentHtml(r, rTitle),
-            filename: `وصل_${r.studentName}_${r.groupId}_${r.receiptNo}`,
-            folderDate
-          };
-        })
-      );
+      saveReceiptPdfToServer({
+        html: buildCombinedThermalDocumentHtml(thermalReceipts, printDocTitle),
+        filename: `وصل_موحد_${selectedStudent.name}_${receiptNo}`,
+        folderDate
+      });
 
-      const thermalDocHtml = buildThermalBatchDocumentHtml(thermalReceipts, printDocTitle);
+      // ONE combined receipt listing all selected groups together (single print job)
+      const thermalDocHtml = buildCombinedThermalDocumentHtml(thermalReceipts, printDocTitle);
       return { html: thermalDocHtml, title: printDocTitle };
     } else {
       // Standard A4 Combined Receipt
@@ -718,7 +713,7 @@ export default function MultiGroupPaymentModal({
             <meta charset="utf-8" />
             <title>${printDocTitle}</title>
             <style>
-              /* Thick fonts for clear printing */ body, body * { font-weight: 800 !important; } h1, h2, h3, strong, b, th { font-weight: 900 !important; }
+              /* Thin fonts for printing */ body, body * { font-weight: 400 !important; }
               body { font-family: 'Cairo', sans-serif; padding: 30px; text-align: right; color: #111; }
               .header { text-align: center; border-bottom: 2px solid #0284c7; padding-bottom: 12px; margin-bottom: 20px; }
               table { width: 100%; border-collapse: collapse; margin: 20px 0; }
