@@ -400,7 +400,7 @@ export default function MultiGroupStudentEnrollModal({ isOpen, onClose }: Props)
           <body>
             <div class="header">
               <div style="display: flex; align-items: center; gap: 12px;">
-                <img src="${window.location.origin}/logo.svg" alt="شعار المؤسسة" class="logo" />
+                <img src="${window.location.origin}/receipt-logo.png" alt="شعار المؤسسة" class="logo" />
                 <div>
                   <h1 style="margin: 0; font-size: 16px; font-weight: 900;">${data.centerName}</h1>
                   <p style="margin: 2px 0 0 0; font-size: 11px; color: #475569;">${data.cycle} | ${data.academicYear}</p>

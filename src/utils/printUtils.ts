@@ -30,7 +30,7 @@ export function generateReceiptHtml(receipt: ThermalReceiptData): string {
   return `
     <div class="receipt-container">
       <div class="center" style="margin-bottom: 4px;">
-        <img src="${typeof window !== 'undefined' ? window.location.origin : ''}/logo.svg" alt="شعار المؤسسة" style="height: 46px; max-width: 65mm; object-fit: contain; display: block; margin: 0 auto; filter: grayscale(100%) contrast(200%);" />
+        <img src="${typeof window !== 'undefined' ? window.location.origin : ''}/receipt-logo.png" alt="شعار المؤسسة" style="height: 46px; max-width: 65mm; object-fit: contain; display: block; margin: 0 auto; filter: grayscale(100%) contrast(200%);" />
       </div>
       <div class="center" style="font-size: 11px;">${receipt.academicYear || ''}</div>
       <div class="divider"></div>
@@ -161,7 +161,7 @@ export function buildCombinedThermalDocumentHtml(receipts: ThermalReceiptData[],
   const totalFee = receipts.reduce((s, r) => s + (Number(r.totalFee) || 0), 0);
   const totalPaid = receipts.reduce((s, r) => s + (Number(r.totalPaid) || 0), 0);
   const totalDebt = receipts.reduce((s, r) => s + (r.balance < 0 ? Math.abs(r.balance) : 0), 0);
-  const logoSrc = `${typeof window !== 'undefined' ? window.location.origin : ''}/logo.svg`;
+  const logoSrc = `${typeof window !== 'undefined' ? window.location.origin : ''}/receipt-logo.png`;
 
   const groupsHtml = receipts
     .map((r) => {

@@ -287,7 +287,7 @@ export default function TeacherPaymentModal({ teacher, stats, onClose, specificG
         <!-- Header -->
         <div class="header-container">
           <div style="display: flex; align-items: center; gap: 10px;">
-            <img src="${window.location.origin}/logo.svg" alt="شعار المؤسسة" class="center-logo" />
+            <img src="${window.location.origin}/receipt-logo.png" alt="شعار المؤسسة" class="center-logo" />
             <div>
               <h1 style="margin: 0; font-size: 12.5px; font-weight: 900; color: #0f172a; line-height: 1.3;">${data.centerName}</h1>
               <p style="margin: 2px 0 0 0; font-size: 9px; color: #475569;">

@@ -727,7 +727,7 @@ export default function MultiGroupPaymentModal({
           </head>
           <body>
             <div class="header">
-              <img src="${window.location.origin}/logo.svg" alt="شعار المؤسسة" style="height: 50px; max-width: 220px; object-fit: contain; margin: 0 auto 8px; display: block;" />
+              <img src="${window.location.origin}/receipt-logo.png" alt="شعار المؤسسة" style="height: 50px; max-width: 220px; object-fit: contain; margin: 0 auto 8px; display: block;" />
               <h2 style="margin: 0; color: #0284c7;">${data.centerName}</h2>
               <p style="margin: 4px 0 0; color: #555;">${data.cycle} | ${data.academicYear}</p>
             </div>

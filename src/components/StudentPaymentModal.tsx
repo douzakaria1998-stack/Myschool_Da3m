@@ -171,7 +171,7 @@ export default function StudentPaymentModal({ groupId, student, onClose }: Props
         <body>
           <div class="header">
             <div style="text-align: center; margin-bottom: 8px;">
-              <img src="${window.location.origin}/logo.svg" alt="شعار المؤسسة" style="height: 54px; max-width: 220px; object-fit: contain; margin: 0 auto; display: block;" />
+              <img src="${window.location.origin}/receipt-logo.png" alt="شعار المؤسسة" style="height: 54px; max-width: 220px; object-fit: contain; margin: 0 auto; display: block;" />
             </div>
             <h2>${data.centerName}</h2>
             <p>${data.cycle} | ${data.academicYear}</p>
