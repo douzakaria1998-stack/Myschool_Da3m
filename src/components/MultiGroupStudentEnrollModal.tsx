@@ -366,6 +366,7 @@ export default function MultiGroupStudentEnrollModal({ isOpen, onClose }: Props)
             <meta charset="utf-8" />
             <title>${printDocTitle}</title>
             <style>
+              /* Thick fonts for clear printing */ body, body * { font-weight: 800 !important; } h1, h2, h3, strong, b, th { font-weight: 900 !important; }
               @page { size: A4; margin: 15mm; }
               * { box-sizing: border-box; }
               body {

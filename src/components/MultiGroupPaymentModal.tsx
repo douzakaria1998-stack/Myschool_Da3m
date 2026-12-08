@@ -718,6 +718,7 @@ export default function MultiGroupPaymentModal({
             <meta charset="utf-8" />
             <title>${printDocTitle}</title>
             <style>
+              /* Thick fonts for clear printing */ body, body * { font-weight: 800 !important; } h1, h2, h3, strong, b, th { font-weight: 900 !important; }
               body { font-family: 'Cairo', sans-serif; padding: 30px; text-align: right; color: #111; }
               .header { text-align: center; border-bottom: 2px solid #0284c7; padding-bottom: 12px; margin-bottom: 20px; }
               table { width: 100%; border-collapse: collapse; margin: 20px 0; }

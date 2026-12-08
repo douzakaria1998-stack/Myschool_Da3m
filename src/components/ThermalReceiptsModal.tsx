@@ -266,10 +266,10 @@ export default function ThermalReceiptsModal({ group, onClose }: Props) {
     .center {
       text-align: center;
     }
-    strong, b, .bold {
+    body, body * {
       font-weight: 900 !important;
       color: #000 !important;
-      -webkit-text-stroke: 0.25px #000;
+      -webkit-text-stroke: 0.3px #000;
     }
     .cut-line {
       text-align: center;
@@ -306,13 +306,15 @@ export default function ThermalReceiptsModal({ group, onClose }: Props) {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      margin: 2px 0;
-      font-size: 12px;
+      margin: 3px 0;
+      font-size: 12.5px;
       line-height: 1.4;
     }
     .student-name {
-      font-size: 15px;
-      font-weight: 900;
+      font-size: 22px;
+      line-height: 1.3;
+      margin: 6px 0;
+      -webkit-text-stroke: 0.5px #000;
     }
     .payment-box {
       width: 100%;

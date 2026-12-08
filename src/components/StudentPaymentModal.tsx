@@ -157,6 +157,7 @@ export default function StudentPaymentModal({ groupId, student, onClose }: Props
           <meta charset="utf-8" />
           <title>${receiptTitle}</title>
           <style>
+              /* Thick fonts for clear printing */ body, body * { font-weight: 800 !important; } h1, h2, h3, strong, b, th { font-weight: 900 !important; }
             body { font-family: 'Cairo', sans-serif; padding: 30px; text-align: right; color: #111; }
             .header { text-align: center; border-bottom: 2px solid #00639b; padding-bottom: 12px; margin-bottom: 20px; }
             .badge { display: inline-block; padding: 4px 10px; background: #e0f2fe; color: #0369a1; border-radius: 4px; font-weight: bold; }

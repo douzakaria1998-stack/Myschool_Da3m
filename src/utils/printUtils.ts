@@ -29,53 +29,38 @@ export function generateReceiptHtml(receipt: ThermalReceiptData): string {
   const remainingDebt = receipt.balance < 0 ? Math.abs(receipt.balance) : 0;
   return `
     <div class="receipt-container">
-      <div class="center" style="margin-bottom: 6px;">
-        <img src="${typeof window !== 'undefined' ? window.location.origin : ''}/logo.svg" alt="شعار المؤسسة" style="height: 36px; max-width: 65mm; object-fit: contain; display: block; margin: 0 auto; filter: grayscale(100%);" />
+      <div class="center" style="margin-bottom: 4px;">
+        <img src="${typeof window !== 'undefined' ? window.location.origin : ''}/logo.svg" alt="شعار المؤسسة" style="height: 46px; max-width: 65mm; object-fit: contain; display: block; margin: 0 auto; filter: grayscale(100%) contrast(200%);" />
       </div>
-      <div class="center bold" style="font-size: 13px;">${receipt.centerName || 'مؤسسة دعم'}</div>
-      <div class="center" style="font-size: 9px;">${receipt.cycle || 'الدورة الحالية'} | ${receipt.academicYear || ''}</div>
+      <div class="center" style="font-size: 11px;">${receipt.academicYear || ''}</div>
       <div class="divider"></div>
-      <div class="center bold" style="font-size: 12px;">وصل تسديد المستحقات</div>
-      <div class="flex-row" style="font-size: 10px;">
-        <span>رقم: #${receipt.receiptNo}</span>
-        <span>${receipt.date} ${receipt.time}</span>
-      </div>
-      <div class="divider"></div>
-      <div class="flex-row" style="font-size: 12.5px;">
-        <span>الفوج: <strong class="bold">${receipt.groupId}</strong></span>
-        <span>المادة: <strong class="bold">${receipt.subject}</strong></span>
-      </div>
-      <div class="flex-row" style="font-size: 12.5px;">
-        <span>الأستاذ: <strong class="bold">${receipt.teacherName || '—'}</strong></span>
-      </div>
-      ${receipt.sessionNumber ? `<div class="flex-row" style="font-size: 12.5px;"><span>الحصة: <strong class="bold">الحصة ${receipt.sessionNumber}${receipt.totalSessions ? ` من ${receipt.totalSessions}` : ''}</strong></span>${receipt.sessionDate ? `<strong class="bold" style="font-size: 11.5px;">(${receipt.sessionDate})</strong>` : ''}</div>` : ''}
-      ${receipt.isCover ? `<div class="bold" style="color: #000; font-weight: 900; font-size: 11.5px; margin-top: 2px;">★ حصة تعويض (الفوج الأصلي: ${receipt.originalGroup || '—'})</div>` : ''}
-      <div class="divider"></div>
+      <div class="center" style="font-size: 13px; margin: 6px 0 8px;">وصل تسديد المستحقات</div>
       <div class="flex-row">
-        <span>التلميذ:</span>
-        <span class="bold" style="font-size: 12px;">${receipt.studentName}</span>
+        <span>الفوج: ${receipt.groupId}</span>
+        <span>المادة: ${receipt.subject}</span>
       </div>
-      ${receipt.studentPhone ? `<div class="flex-row" style="font-size: 10px;"><span>الهاتف:</span><span>${receipt.studentPhone}</span></div>` : ''}
+      <div class="flex-row">
+        <span>الأستاذ: ${receipt.teacherName || '—'}</span>
+      </div>
+      ${receipt.sessionNumber ? `<div class="flex-row"><span>الحصة: الحصة ${receipt.sessionNumber}${receipt.totalSessions ? ` من ${receipt.totalSessions}` : ''}</span>${receipt.sessionDate ? `<span>(${receipt.sessionDate})</span>` : ''}</div>` : ''}
+      ${receipt.isCover ? `<div style="font-size: 11.5px; margin-top: 2px;">★ حصة تعويض (الفوج الأصلي: ${receipt.originalGroup || '—'})</div>` : ''}
+      <div class="divider"></div>
+      <div class="center student-name">${receipt.studentName}</div>
       <div class="divider"></div>
       <div class="flex-row">
         <span>المبلغ الإجمالي (الدورة):</span>
         <span>${receipt.totalFee} دج</span>
       </div>
-      <div class="flex-row bold" style="font-size: 12.5px;">
-        <strong class="bold">مجموع المسدد:</strong>
-        <strong class="bold">${receipt.totalPaid} دج</strong>
+      <div class="flex-row">
+        <span>مجموع المسدد:</span>
+        <span>${receipt.totalPaid} دج</span>
       </div>
       <div class="divider"></div>
-      <div class="flex-row bold" style="font-size: 13px;">
-        <strong class="bold">الوضعية:</strong>
-        <strong class="bold">${remainingDebt > 0 ? `متبقي: ${remainingDebt} دج` : 'مسدد بالكامل ✓'}</strong>
+      <div class="flex-row" style="font-size: 13px;">
+        <span>الوضعية:</span>
+        <span>${remainingDebt > 0 ? `متبقي: ${remainingDebt} دج` : 'مسدد بالكامل ✓'}</span>
       </div>
       <div class="barcode">*${receipt.receiptNo}*</div>
-      <div class="center" style="font-size: 9px; line-height: 1.3;">
-        شكراً لثقتكم بمؤسستنا - مع تمنياتنا بالتفوق والنجاح<br />
-        يرجى الاحتفاظ بهذا الوصل
-      </div>
-      <div class="cut-line">✄ - - - - - - - - - - - - - - - - - - -</div>
     </div>
   `;
 }
@@ -100,11 +85,13 @@ const THERMAL_RECEIPT_BASE_STYLES = `
   }
   .receipt-container { width: 100%; }
   .center { text-align: center; }
-  strong, b, .bold { font-weight: 900 !important; color: #000 !important; -webkit-text-stroke: 0.25px #000; }
-  .divider { width: 100%; border-top: 1.5px dashed #000; margin: 5px 0; }
-  .flex-row { width: 100%; display: flex; justify-content: space-between; align-items: center; margin: 2px 0; font-size: 12px; }
-  .barcode { font-family: monospace; letter-spacing: 2px; text-align: center; margin: 6px 0 2px; font-weight: 900; font-size: 12px; }
-  .cut-line { text-align: center; font-size: 10px; font-weight: bold; color: #222; margin-top: 10px; }
+  /* Thick, high-contrast text everywhere so thermal prints are clear */
+  body, body * { font-weight: 900 !important; color: #000 !important; -webkit-text-stroke: 0.3px #000; }
+  .divider { width: 100%; border-top: 1.5px dashed #000; margin: 6px 0; }
+  .flex-row { width: 100%; display: flex; justify-content: space-between; align-items: center; margin: 3px 0; font-size: 12.5px; }
+  .student-name { font-size: 22px; line-height: 1.3; margin: 6px 0; -webkit-text-stroke: 0.5px #000; }
+  .barcode { font-family: monospace; letter-spacing: 2px; text-align: center; margin: 10px 0 4px; font-size: 13px; }
+  .cut-line { text-align: center; font-size: 10px; margin-top: 10px; }
 `;
 
 export function buildThermalReceiptDocumentHtml(receipt: ThermalReceiptData, title: string): string {

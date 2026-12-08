@@ -371,6 +371,7 @@ export default function HourlyPaymentFilterModal({ isOpen, onClose, initialGroup
         <meta charset="utf-8" />
         <title>تقرير المداخيل حسب الساعات - ${selectedDate}</title>
         <style>
+              /* Thick fonts for clear printing */ body, body * { font-weight: 800 !important; } h1, h2, h3, strong, b, th { font-weight: 900 !important; }
           body { font-family: system-ui, -apple-system, sans-serif; padding: 20px; color: #1e293b; direction: rtl; }
           .header { text-align: center; border-bottom: 2px solid #0284c7; padding-bottom: 12px; margin-bottom: 20px; }
           .kpi-box { display: flex; justify-content: space-around; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px; margin-bottom: 20px; }
