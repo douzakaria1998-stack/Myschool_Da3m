@@ -17,6 +17,7 @@ import {
 import { getGroupStatus, isGroupActive, isVipGroupId, resolvePaymentSessionIndex, formatToYYYYMMDD } from '../utils/sessionUtils';
 import { sanitizePrintTitle } from '../utils/printTitleUtils';
 import { saveReceiptPdfToServer } from '../utils/receiptSaveUtils';
+import { RECEIPT_LOGO_SRC } from '../utils/receiptLogo';
 import {
   ThermalReceiptData,
   buildThermalReceiptDocumentHtml,
@@ -361,7 +362,7 @@ export default function MultiGroupStudentEnrollModal({ isOpen, onClose }: Props)
             <meta charset="utf-8" />
             <title>${printDocTitle}</title>
             <style>
-              /* Thin fonts for printing */ body, body * { font-weight: 400 !important; }
+              /* Bold fonts for clear printing */ body, body * { font-weight: 700 !important; }
               @page { size: A4; margin: 15mm; }
               * { box-sizing: border-box; }
               body {
@@ -400,7 +401,7 @@ export default function MultiGroupStudentEnrollModal({ isOpen, onClose }: Props)
           <body>
             <div class="header">
               <div style="display: flex; align-items: center; gap: 12px;">
-                <img src="${window.location.origin}/receipt-logo.png" alt="شعار المؤسسة" class="logo" />
+                <img src="${RECEIPT_LOGO_SRC}" alt="شعار المؤسسة" class="logo" />
                 <div>
                   <h1 style="margin: 0; font-size: 16px; font-weight: 900;">${data.centerName}</h1>
                   <p style="margin: 2px 0 0 0; font-size: 11px; color: #475569;">${data.cycle} | ${data.academicYear}</p>

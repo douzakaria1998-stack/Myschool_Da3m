@@ -28,6 +28,7 @@ import { saveReceiptPdfToServer, saveBatchReceiptsPdfToServer } from '../utils/r
 import { printHtmlSafely, ThermalReceiptData, buildThermalReceiptDocumentHtml, buildCombinedThermalDocumentHtml } from '../utils/printUtils';
 import { DiscountType, DiscountDuration } from '../types';
 import DiscountEditorControl, { formatDiscountLabel } from './DiscountEditorControl';
+import { RECEIPT_LOGO_SRC } from '../utils/receiptLogo';
 
 interface Props {
   isOpen: boolean;
@@ -713,7 +714,7 @@ export default function MultiGroupPaymentModal({
             <meta charset="utf-8" />
             <title>${printDocTitle}</title>
             <style>
-              /* Thin fonts for printing */ body, body * { font-weight: 400 !important; }
+              /* Bold fonts for clear printing */ body, body * { font-weight: 700 !important; }
               body { font-family: 'Cairo', sans-serif; padding: 30px; text-align: right; color: #111; }
               .header { text-align: center; border-bottom: 2px solid #0284c7; padding-bottom: 12px; margin-bottom: 20px; }
               table { width: 100%; border-collapse: collapse; margin: 20px 0; }
@@ -727,7 +728,7 @@ export default function MultiGroupPaymentModal({
           </head>
           <body>
             <div class="header">
-              <img src="${window.location.origin}/receipt-logo.png" alt="شعار المؤسسة" style="height: 50px; max-width: 220px; object-fit: contain; margin: 0 auto 8px; display: block;" />
+              <img src="${RECEIPT_LOGO_SRC}" alt="شعار المؤسسة" style="height: 50px; max-width: 220px; object-fit: contain; margin: 0 auto 8px; display: block;" />
               <h2 style="margin: 0; color: #0284c7;">${data.centerName}</h2>
               <p style="margin: 4px 0 0; color: #555;">${data.cycle} | ${data.academicYear}</p>
             </div>

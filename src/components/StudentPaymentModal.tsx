@@ -8,6 +8,7 @@ import { formatToYYYYMMDD, isSessionDateToday, getDefaultSessionIndex, resolvePa
 import { sanitizePrintTitle } from '../utils/printTitleUtils';
 import { saveReceiptPdfToServer } from '../utils/receiptSaveUtils';
 import { printHtmlSafely, buildThermalReceiptDocumentHtml } from '../utils/printUtils';
+import { RECEIPT_LOGO_SRC } from '../utils/receiptLogo';
 
 interface Props {
   groupId: string;
@@ -157,7 +158,7 @@ export default function StudentPaymentModal({ groupId, student, onClose }: Props
           <meta charset="utf-8" />
           <title>${receiptTitle}</title>
           <style>
-              /* Thin fonts for printing */ body, body * { font-weight: 400 !important; }
+              /* Bold fonts for clear printing */ body, body * { font-weight: 700 !important; }
             body { font-family: 'Cairo', sans-serif; padding: 30px; text-align: right; color: #111; }
             .header { text-align: center; border-bottom: 2px solid #00639b; padding-bottom: 12px; margin-bottom: 20px; }
             .badge { display: inline-block; padding: 4px 10px; background: #e0f2fe; color: #0369a1; border-radius: 4px; font-weight: bold; }
@@ -171,7 +172,7 @@ export default function StudentPaymentModal({ groupId, student, onClose }: Props
         <body>
           <div class="header">
             <div style="text-align: center; margin-bottom: 8px;">
-              <img src="${window.location.origin}/receipt-logo.png" alt="شعار المؤسسة" style="height: 54px; max-width: 220px; object-fit: contain; margin: 0 auto; display: block;" />
+              <img src="${RECEIPT_LOGO_SRC}" alt="شعار المؤسسة" style="height: 54px; max-width: 220px; object-fit: contain; margin: 0 auto; display: block;" />
             </div>
             <h2>${data.centerName}</h2>
             <p>${data.cycle} | ${data.academicYear}</p>

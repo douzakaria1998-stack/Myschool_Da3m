@@ -5,6 +5,7 @@ import { useApp } from '../context/AppContext';
 import { Teacher, GroupSheet, TeacherPaymentRecord } from '../types';
 import { sanitizePrintTitle, getArabicMonthYear } from '../utils/printTitleUtils';
 import { saveReceiptPdfToServer } from '../utils/receiptSaveUtils';
+import { RECEIPT_LOGO_SRC } from '../utils/receiptLogo';
 import {
   isSummaryRow,
   isStudentCountedForTeacherPay,
@@ -287,7 +288,7 @@ export default function TeacherPaymentModal({ teacher, stats, onClose, specificG
         <!-- Header -->
         <div class="header-container">
           <div style="display: flex; align-items: center; gap: 10px;">
-            <img src="${window.location.origin}/receipt-logo.png" alt="شعار المؤسسة" class="center-logo" />
+            <img src="${RECEIPT_LOGO_SRC}" alt="شعار المؤسسة" class="center-logo" />
             <div>
               <h1 style="margin: 0; font-size: 12.5px; font-weight: 900; color: #0f172a; line-height: 1.3;">${data.centerName}</h1>
               <p style="margin: 2px 0 0 0; font-size: 9px; color: #475569;">
@@ -394,7 +395,7 @@ export default function TeacherPaymentModal({ teacher, stats, onClose, specificG
           <meta charset="utf-8" />
           <title>${voucherTitle}</title>
           <style>
-              /* Thin fonts for printing */ body, body * { font-weight: 400 !important; }
+              /* Bold fonts for clear printing */ body, body * { font-weight: 700 !important; }
             @page {
               size: A4 landscape;
               margin: 6mm 8mm;

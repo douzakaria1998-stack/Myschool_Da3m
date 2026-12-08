@@ -197,25 +197,25 @@ export default function ThermalReceiptsModal({ group, onClose }: Props) {
     return `
       <div class="receipt">
         ${generateReceiptHtml({
-          receiptNo,
-          centerName: data.centerName || 'مؤسسة دعم',
-          cycle: data.cycle || '',
-          academicYear: data.academicYear || '',
-          date: printDateStr,
-          time: printTimeStr,
-          studentName: student.name,
-          studentPhone: student.phone,
-          groupId: group.groupId,
-          subject: group.subject || '',
-          teacherName: group.teacherName || '',
-          amount: paidToday > 0 ? paidToday : totalPaid,
-          totalFee: student.fee,
-          totalPaid,
-          balance: -balance,
-          sessionNumber: selectedSessionIdx + 1,
-          totalSessions,
-          sessionDate: sessionDate ? formatToYYYYMMDD(sessionDate) || sessionDate : undefined
-        })}
+      receiptNo,
+      centerName: data.centerName || 'مؤسسة دعم',
+      cycle: data.cycle || '',
+      academicYear: data.academicYear || '',
+      date: printDateStr,
+      time: printTimeStr,
+      studentName: student.name,
+      studentPhone: student.phone,
+      groupId: group.groupId,
+      subject: group.subject || '',
+      teacherName: group.teacherName || '',
+      amount: paidToday > 0 ? paidToday : totalPaid,
+      totalFee: student.fee,
+      totalPaid,
+      balance: -balance,
+      sessionNumber: selectedSessionIdx + 1,
+      totalSessions,
+      sessionDate: sessionDate ? formatToYYYYMMDD(sessionDate) || sessionDate : undefined
+    })}
       </div>
     `;
   };
@@ -267,7 +267,7 @@ export default function ThermalReceiptsModal({ group, onClose }: Props) {
       text-align: center;
     }
     body, body * {
-      font-weight: 400 !important;
+      font-weight: 700 !important;
       color: #000 !important;
       -webkit-text-stroke: 0 !important;
     }

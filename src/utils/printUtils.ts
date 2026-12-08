@@ -1,6 +1,7 @@
 // Thermal 80mm Receipt Printing Utilities for Da3m Center
 import { sanitizePrintTitle } from './printTitleUtils';
 import { saveReceiptPdfToServer, saveBatchReceiptsPdfToServer } from './receiptSaveUtils';
+import { RECEIPT_LOGO_SRC } from './receiptLogo';
 
 export interface ThermalReceiptData {
   receiptNo: string;
@@ -30,7 +31,7 @@ export function generateReceiptHtml(receipt: ThermalReceiptData): string {
   return `
     <div class="receipt-container">
       <div class="center" style="margin-bottom: 4px;">
-        <img src="${typeof window !== 'undefined' ? window.location.origin : ''}/receipt-logo.png" alt="شعار المؤسسة" style="height: 46px; max-width: 65mm; object-fit: contain; display: block; margin: 0 auto; filter: grayscale(100%) contrast(200%);" />
+        <img src="${RECEIPT_LOGO_SRC}" alt="شعار المؤسسة" style="height: 46px; max-width: 65mm; object-fit: contain; display: block; margin: 0 auto; filter: grayscale(100%) contrast(200%);" />
       </div>
       <div class="center" style="font-size: 11px;">${receipt.academicYear || ''}</div>
       <div class="divider"></div>
@@ -85,8 +86,8 @@ const THERMAL_RECEIPT_BASE_STYLES = `
   }
   .receipt-container { width: 100%; }
   .center { text-align: center; }
-  /* Thin, regular-weight text everywhere (no bold) */
-  body, body * { font-weight: 400 !important; color: #000 !important; -webkit-text-stroke: 0 !important; }
+  /* Bold, clear text everywhere for thermal printing */
+  body, body * { font-weight: 700 !important; color: #000 !important; -webkit-text-stroke: 0 !important; }
   .divider { width: 100%; border-top: 1px dashed #000; margin: 6px 0; }
   .flex-row { width: 100%; display: flex; justify-content: space-between; align-items: center; margin: 3px 0; font-size: 12.5px; }
   .student-name { font-size: 20px; line-height: 1.3; margin: 6px 0; }
@@ -161,7 +162,7 @@ export function buildCombinedThermalDocumentHtml(receipts: ThermalReceiptData[],
   const totalFee = receipts.reduce((s, r) => s + (Number(r.totalFee) || 0), 0);
   const totalPaid = receipts.reduce((s, r) => s + (Number(r.totalPaid) || 0), 0);
   const totalDebt = receipts.reduce((s, r) => s + (r.balance < 0 ? Math.abs(r.balance) : 0), 0);
-  const logoSrc = `${typeof window !== 'undefined' ? window.location.origin : ''}/receipt-logo.png`;
+  const logoSrc = `${RECEIPT_LOGO_SRC}`;
 
   const groupsHtml = receipts
     .map((r) => {
@@ -207,7 +208,6 @@ export function buildCombinedThermalDocumentHtml(receipts: ThermalReceiptData[],
           <div class="center" style="font-size: 11px;">${first.academicYear || ''}</div>
           <div class="divider"></div>
           <div class="center" style="font-size: 13px; margin: 6px 0 4px;">وصل تسديد المستحقات (${receipts.length} أفواج)</div>
-          <div class="center" style="font-size: 10.5px;">${first.date} ${first.time}</div>
           <div class="divider"></div>
           <div class="center student-name">${first.studentName}</div>
           <div class="divider"></div>
