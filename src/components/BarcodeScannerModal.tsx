@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { useRouter } from 'next/navigation';
 import { useApp, calcStudentFinancesPure } from '../context/AppContext';
 import { StudentRecord, GroupSheet, QueuedReceipt, DiscountType, AttendanceStatus, CoveringMatchResult } from '../types';
 import {
@@ -205,8 +206,17 @@ export default function BarcodeScannerModal({ initialGroupId, onClose, isScreen 
     updateSessionDates,
     cloudSyncStatus,
     lastSyncedAt,
-    syncNow
+    syncNow,
+    setSelectedGroup
   } = useApp();
+  const router = useRouter();
+
+  // Open the attendance sheet of a station group
+  const openGroupAttendance = (gid: string) => {
+    if (!gid) return;
+    setSelectedGroup(gid);
+    router.push(`/attendance?group=${encodeURIComponent(gid)}`);
+  };
 
   // Smart Session Auto-Detection Engine (Active by default)
   const [autoDetectSchedule, setAutoDetectSchedule] = useState<boolean>(true);
@@ -2508,13 +2518,23 @@ export default function BarcodeScannerModal({ initialGroupId, onClose, isScreen 
                       </span>
                       <div style={{ minWidth: 0 }}>
                         <div
+                          role="link"
+                          tabIndex={0}
+                          onClick={() => openGroupAttendance(ag.groupId)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') openGroupAttendance(ag.groupId);
+                          }}
+                          title={`فتح كشف حضور فوج ${ag.groupId}`}
                           style={{
                             fontWeight: 800,
                             fontSize: '0.82rem',
-                            color: 'var(--md-sys-color-on-surface)',
+                            color: 'var(--md-sys-color-primary)',
                             whiteSpace: 'nowrap',
                             overflow: 'hidden',
-                            textOverflow: 'ellipsis'
+                            textOverflow: 'ellipsis',
+                            cursor: 'pointer',
+                            textDecoration: 'underline',
+                            textUnderlineOffset: '3px'
                           }}
                         >
                           فوج {ag.groupId} ({gSheet?.subject || ''})
