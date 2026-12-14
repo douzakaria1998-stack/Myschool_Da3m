@@ -1788,7 +1788,8 @@ export default function BarcodeScannerModal({ initialGroupId, onClose, isScreen 
     req: PendingCoverRequest,
     targetGid?: string,
     targetSession?: number,
-    sourceGid?: string
+    sourceGid?: string,
+    sourceSession?: number
   ) => {
     const finalTargetGid = targetGid || req.targetActiveGroupId;
     const targetAg = activeGroups.find((ag) => ag.groupId === finalTargetGid);
@@ -1796,7 +1797,9 @@ export default function BarcodeScannerModal({ initialGroupId, onClose, isScreen 
 
     const finalSourceGid = sourceGid || req.coveringMatch?.matchedGroup?.groupId || req.homeGroupId;
     const sourceSessionIdx =
-      req.coveringMatch?.matchedGroup?.groupId === finalSourceGid && typeof req.coveringMatch?.matchedSessionIdx === 'number'
+      typeof sourceSession === 'number'
+        ? sourceSession
+        : req.coveringMatch?.matchedGroup?.groupId === finalSourceGid && typeof req.coveringMatch?.matchedSessionIdx === 'number'
         ? req.coveringMatch.matchedSessionIdx
         : sessionIdx;
 
@@ -4959,6 +4962,49 @@ export default function BarcodeScannerModal({ initialGroupId, onClose, isScreen 
         const sourceGroupSheet = data.groupData[currentSourceGid];
         const sourceSubject = sourceGroupSheet?.subject || '';
 
+        // All groups where this student is enrolled (excluding the group he attends today),
+        // same subject first, then the rest. The operator picks which one receives the 'P'.
+        const reqBarcode = (req.student.barcode || '').trim().toUpperCase();
+        const reqNormName = normalizeArabicName(req.student.name || '');
+        const targetSubjNorm = normalizeSubjectName(targetSubject);
+        const coverSourceOptions = Object.entries(data.groupData)
+          .filter(([gid]) => gid !== currentTargetGid)
+          .map(([gid, sheet]) => {
+            const stu = (sheet.students || []).find(
+              (s) =>
+                !isSummaryRow(s, gid) &&
+                ((reqBarcode && s.barcode && s.barcode.trim().toUpperCase() === reqBarcode) ||
+                  (reqNormName && normalizeArabicName(s.name) === reqNormName))
+            );
+            if (!stu) return null;
+            const sessionCount = sheet.sessionDates?.length || sheet.sessionCount || 4;
+            const markIdx = Math.min(Math.max(0, targetSessionIdx), sessionCount - 1);
+            const markDate = sheet.sessionDates?.[markIdx] ? formatToYYYYMMDD(sheet.sessionDates[markIdx]) : '';
+            const currentMark = String(stu.attendance?.[markIdx] || '').trim().toUpperCase();
+            const sameSubject = normalizeSubjectName(sheet.subject) === targetSubjNorm;
+            const meta = data.groups.find((g) => g.id === gid);
+            const firstDate = sheet.sessionDates?.[0] ? formatToYYYYMMDD(sheet.sessionDates[0]) : '';
+            return {
+              gid,
+              subject: sheet.subject || meta?.subject || '',
+              teacher: sheet.teacherName || meta?.teacherName || '',
+              markIdx,
+              sessionCount,
+              markDate,
+              currentMark,
+              sameSubject,
+              firstDate
+            };
+          })
+          .filter((o): o is NonNullable<typeof o> => Boolean(o))
+          .sort((a, b) => {
+            if (a.sameSubject !== b.sameSubject) return a.sameSubject ? -1 : 1;
+            return b.firstDate.localeCompare(a.firstDate);
+          });
+        const selectedSourceOption =
+          coverSourceOptions.find((o) => o.gid === currentSourceGid) || coverSourceOptions[0];
+        const chosenSourceGid = selectedSourceOption?.gid || '';
+
         const liveCoverMatch =
           confirmActionModal.type === 'cover'
             ? findCoveringMatch(req.student, currentTargetGid, targetSessionIdx, data.groups, data.groupData)
@@ -5083,9 +5129,78 @@ export default function BarcodeScannerModal({ initialGroupId, onClose, isScreen 
                     </div>
                   )}
 
+                  {/* Choose which group receives the 'P' mark */}
+                  <div style={{ marginBottom: '14px' }}>
+                    <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 800, color: '#1e293b', marginBottom: '6px' }}>
+                      اختر الفوج الذي سيُسجَّل فيه حضور التلميذ (P):
+                    </label>
+                    {coverSourceOptions.length === 0 ? (
+                      <div style={{ fontSize: '0.8rem', color: '#b91c1c', fontWeight: 700 }}>
+                        التلميذ غير مسجل في أي فوج آخر.
+                      </div>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '220px', overflowY: 'auto' }}>
+                        {coverSourceOptions.map((opt) => {
+                          const isSelected = opt.gid === chosenSourceGid;
+                          const alreadyP = opt.currentMark === 'P' || opt.currentMark === 'ح';
+                          return (
+                            <div
+                              key={opt.gid}
+                              onClick={() =>
+                                setConfirmActionModal((prev) => (prev ? { ...prev, selectedSourceGroupId: opt.gid } : null))
+                              }
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: '8px',
+                                padding: '8px 12px',
+                                borderRadius: '8px',
+                                border: isSelected ? '2px solid #16a34a' : '1px solid #e2e8f0',
+                                backgroundColor: isSelected ? '#f0fdf4' : '#ffffff',
+                                cursor: 'pointer'
+                              }}
+                            >
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                <div
+                                  style={{
+                                    width: '16px',
+                                    height: '16px',
+                                    borderRadius: '50%',
+                                    border: isSelected ? '5px solid #16a34a' : '2px solid #94a3b8',
+                                    backgroundColor: '#fff',
+                                    flexShrink: 0
+                                  }}
+                                />
+                                <div>
+                                  <strong style={{ fontSize: '0.88rem', color: isSelected ? '#166534' : '#1e293b' }}>
+                                    فوج {opt.gid}
+                                  </strong>
+                                  <span style={{ marginRight: '6px', fontSize: '0.74rem', backgroundColor: opt.sameSubject ? '#dcfce7' : '#f1f5f9', color: opt.sameSubject ? '#166534' : '#475569', padding: '1px 6px', borderRadius: '4px', fontWeight: 800 }}>
+                                    {opt.subject}
+                                  </span>
+                                  {opt.teacher && <span style={{ fontSize: '0.74rem', color: '#64748b', marginRight: '6px' }}>({opt.teacher})</span>}
+                                </div>
+                              </div>
+                              <div style={{ textAlign: 'left', flexShrink: 0 }}>
+                                <div style={{ fontSize: '0.78rem', fontWeight: 900, color: '#166534' }}>
+                                  P ← الحصة {opt.markIdx + 1} من {opt.sessionCount}
+                                </div>
+                                <div style={{ fontSize: '0.7rem', color: alreadyP ? '#b91c1c' : '#64748b', fontWeight: 700 }}>
+                                  {opt.markDate ? `(${opt.markDate})` : ''}
+                                  {alreadyP ? ' • مسجل حاضر مسبقاً' : ''}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
                   <div style={{ backgroundColor: '#fffbeb', padding: '10px 12px', borderRadius: '8px', border: '1px solid #fde68a', fontSize: '0.82rem', color: '#78350f', marginBottom: '16px' }}>
-                    <div>• <strong>الفوج الأصلي:</strong> فوج {liveCoverMatch?.matchedGroup?.groupId || currentSourceGid} (تسجيل الحصة كحضور معوض <strong>C</strong>)</div>
-                    <div style={{ marginTop: '4px' }}>• <strong>فوج التعويض اليوم:</strong> فوج {currentTargetGid} (يحضر التلميذ الحصة <strong>دون إضافة اسمه</strong> لقائمة الفوج)</div>
+                    <div>• <strong>يُسجَّل حاضر (P) في:</strong> فوج {chosenSourceGid || '—'} — <strong>الحصة {(selectedSourceOption?.markIdx ?? targetSessionIdx) + 1}</strong>{selectedSourceOption?.markDate ? ` (${selectedSourceOption.markDate})` : ''}</div>
+                    <div style={{ marginTop: '4px' }}>• <strong>يحضر اليوم مع:</strong> فوج {currentTargetGid} (دون إضافة اسمه لقائمة الفوج)</div>
                   </div>
 
                   <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
@@ -5099,14 +5214,15 @@ export default function BarcodeScannerModal({ initialGroupId, onClose, isScreen 
                     </button>
                     <button
                       type="button"
+                      disabled={!selectedSourceOption}
                       onClick={() => {
-                        handleAcceptTemporaryCover(req, currentTargetGid, targetSessionIdx, currentSourceGid);
+                        handleAcceptTemporaryCover(req, currentTargetGid, targetSessionIdx, chosenSourceGid, selectedSourceOption?.markIdx);
                         setConfirmActionModal(null);
                       }}
                       className="m3-btn m3-btn-primary"
-                      style={{ backgroundColor: '#f59e0b', borderColor: '#f59e0b', fontWeight: 800, fontSize: '0.84rem' }}
+                      style={{ backgroundColor: '#f59e0b', borderColor: '#f59e0b', fontWeight: 800, fontSize: '0.84rem', opacity: !selectedSourceOption ? 0.5 : 1 }}
                     >
-                      تأكيد التعويض في فوج {currentTargetGid} ✓
+                      تأكيد: P في فوج {chosenSourceGid} — الحصة {(selectedSourceOption?.markIdx ?? targetSessionIdx) + 1} ✓
                     </button>
                   </div>
                 </>

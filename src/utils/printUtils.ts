@@ -26,6 +26,12 @@ export interface ThermalReceiptData {
   sessionDate?: string;
 }
 
+export function getReceiptPrintStamp(): string {
+  const now = new Date();
+  const pad = (n: number) => n.toString().padStart(2, '0');
+  return `${now.getFullYear()}/${pad(now.getMonth() + 1)}/${pad(now.getDate())} - ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+}
+
 export function generateReceiptHtml(receipt: ThermalReceiptData): string {
   const remainingDebt = receipt.balance < 0 ? Math.abs(receipt.balance) : 0;
   return `
@@ -62,6 +68,7 @@ export function generateReceiptHtml(receipt: ThermalReceiptData): string {
         <span>${remainingDebt > 0 ? `متبقي: ${remainingDebt} دج` : 'مسدد بالكامل ✓'}</span>
       </div>
       <div class="barcode">*${receipt.receiptNo}*</div>
+      <div class="center" style="font-size: 11px; margin-top: 2px;">تاريخ الطباعة: <span style="direction: ltr; unicode-bidi: embed;">${getReceiptPrintStamp()}</span></div>
     </div>
   `;
 }
@@ -227,6 +234,7 @@ export function buildCombinedThermalDocumentHtml(receipts: ThermalReceiptData[],
             <span>${totalDebt > 0 ? `متبقي: ${totalDebt} دج` : 'مسدد بالكامل ✓'}</span>
           </div>
           <div class="barcode">*${receipts.map((r) => r.groupId).join(' / ')}*</div>
+          <div class="center" style="font-size: 11px; margin-top: 2px;">تاريخ الطباعة: <span style="direction: ltr; unicode-bidi: embed;">${getReceiptPrintStamp()}</span></div>
         </div>
       </body>
     </html>

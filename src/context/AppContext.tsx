@@ -292,8 +292,8 @@ export const calcStudentFinancesPure = (
     hasOnlyNonCountedMarks || hasEndedZeroAttendance
       ? 0
       : sessionInfo.countedSessions > 0
-      ? sessionInfo.countedSessions
-      : cycleSessions;
+        ? sessionInfo.countedSessions
+        : cycleSessions;
 
   // Fee calculation based on discount and counted sessions
   let fee = 0;
@@ -307,12 +307,12 @@ export const calcStudentFinancesPure = (
     student.discount === '0'
       ? 0
       : student.discount === '0.8'
-      ? 0.8
-      : hasCustomFee
-      ? basePrice > 0
-        ? Math.max(0, (student.customDiscountFee as number) / basePrice)
-        : 0
-      : 1;
+        ? 0.8
+        : hasCustomFee
+          ? basePrice > 0
+            ? Math.max(0, (student.customDiscountFee as number) / basePrice)
+            : 0
+          : 1;
 
   if (student.discount === '0') {
     fee = 0;
@@ -1352,7 +1352,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             window.history.replaceState({}, '', url.toString());
           }
         }
-      } catch (e) {}
+      } catch (e) { }
     }
   }, []);
 
@@ -1367,7 +1367,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const next = [receipt, ...prev];
       try {
         localStorage.setItem('da3m_print_queue_v1', JSON.stringify(next));
-      } catch (e) {}
+      } catch (e) { }
       return next;
     });
   };
@@ -1377,7 +1377,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const next = prev.filter((r) => r.id !== id);
       try {
         localStorage.setItem('da3m_print_queue_v1', JSON.stringify(next));
-      } catch (e) {}
+      } catch (e) { }
       return next;
     });
   };
@@ -1386,7 +1386,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setPrintQueue([]);
     try {
       localStorage.removeItem('da3m_print_queue_v1');
-    } catch (e) {}
+    } catch (e) { }
   };
 
   // Mark one or more student-group receipts as Printed (or Not Printed) persistently in CenterData
@@ -1467,7 +1467,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (filtered.length !== prev.length) {
           try {
             localStorage.setItem('da3m_print_queue_v1', JSON.stringify(filtered));
-          } catch (e) {}
+          } catch (e) { }
         }
         return filtered;
       });
@@ -1489,8 +1489,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const clientIdRef = useRef<string>(
     typeof window !== 'undefined'
       ? (window as any).__DA3M_CLIENT_ID__ || (
-          (window as any).__DA3M_CLIENT_ID__ = 'client_' + Math.random().toString(36).substring(2, 11) + '_' + Date.now()
-        )
+        (window as any).__DA3M_CLIENT_ID__ = 'client_' + Math.random().toString(36).substring(2, 11) + '_' + Date.now()
+      )
       : 'server'
   );
   const hasPendingChangesRef = useRef<boolean>(
@@ -1827,7 +1827,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (qGroup && qGroup.trim()) {
           setSelectedGroupState(qGroup.trim().toUpperCase());
         }
-      } catch (e) {}
+      } catch (e) { }
 
       try {
         const savedQueue = localStorage.getItem('da3m_print_queue_v1');
@@ -1837,7 +1837,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             setPrintQueue(parsedQueue);
           }
         }
-      } catch (e) {}
+      } catch (e) { }
     } catch (e) {
       console.error('Failed to load stored data:', e);
     } finally {
@@ -1929,7 +1929,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           localStorage.setItem(STORAGE_KEY, JSON.stringify(cleaned));
           localStorage.removeItem(UNSYNCED_CHANGES_KEY);
           localStorage.setItem('da3m_last_saved_time', String(finalModified));
-        } catch (e) {}
+        } catch (e) { }
         setLastSyncedAt(new Date(remoteRow.updated_at || Date.now()));
         setCloudSyncStatus('synced');
       } catch (err) {
@@ -2056,7 +2056,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setData(updatedData);
         try {
           localStorage.setItem(STORAGE_KEY, JSON.stringify(updatedData));
-        } catch (e) {}
+        } catch (e) { }
       } else if (eventType === 'UPDATE') {
         const existingMeta = (current.groups || []).find((g) => g.id.trim().toUpperCase() === gid);
         const existingSheet = current.groupData?.[gid];
@@ -2110,7 +2110,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setData(updatedData);
         try {
           localStorage.setItem(STORAGE_KEY, JSON.stringify(updatedData));
-        } catch (e) {}
+        } catch (e) { }
       } else if (eventType === 'DELETE') {
         const updatedDeleted = Array.from(new Set([...(current.deletedGroups || []), gid]));
         const updatedGroups = (current.groups || []).filter((g) => g.id.trim().toUpperCase() !== gid);
@@ -2128,7 +2128,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setData(updatedData);
         try {
           localStorage.setItem(STORAGE_KEY, JSON.stringify(updatedData));
-        } catch (e) {}
+        } catch (e) { }
       }
     };
 
@@ -2762,10 +2762,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         payments: newPayments,
         ...(discount !== undefined
           ? {
-              discount,
-              customDiscountFee: discount === 'custom' ? customDiscountFee : undefined,
-              discountDuration: discount === '1' ? undefined : discountDuration
-            }
+            discount,
+            customDiscountFee: discount === 'custom' ? customDiscountFee : undefined,
+            discountDuration: discount === '1' ? undefined : discountDuration
+          }
           : {})
       };
       return calculateStudentFinances(updated, group.type, currentData.pricingTiers, group);
@@ -3034,7 +3034,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
 
-// Apply custom or preset discount + duration across one or more groups for a student
+  // Apply custom or preset discount + duration across one or more groups for a student
   const applyStudentDiscount = (
     studentIdentifier: { name: string; barcode?: string },
     targetGroupIds: string[],
@@ -3980,7 +3980,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           originClientId: clientIdRef.current
         })
       }).catch((e) => console.warn('Failed to broadcast group INSERT:', e));
-    } catch {}
+    } catch { }
   };
 
   // Renew / Rollover finished group to a new cycle with new ID and carry over selected students
@@ -4025,11 +4025,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       customGroupFields?.sessionDates && customGroupFields.sessionDates.length === sessionCount
         ? customGroupFields.sessionDates
         : generateSessionDates(
-            effectiveDay1,
-            sessionCount,
-            startStr,
-            effectiveDay2
-          );
+          effectiveDay1,
+          sessionCount,
+          startStr,
+          effectiveDay2
+        );
 
     // Filter genuine students who were selected
     const selectedStudents = sourceGroup.students.filter(
@@ -4165,11 +4165,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const updatedGroupsMeta = data.groups.map((g) =>
       g.id === groupId
         ? {
-            ...g,
-            studentFee: finances.studentFee,
-            teacherPayPerStudent: finances.teacherPayPerStudent,
-            schoolSharePerStudent: finances.schoolSharePerStudent
-          }
+          ...g,
+          studentFee: finances.studentFee,
+          teacherPayPerStudent: finances.teacherPayPerStudent,
+          schoolSharePerStudent: finances.schoolSharePerStudent
+        }
         : g
     );
 
@@ -4312,7 +4312,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           originClientId: clientIdRef.current
         })
       }).catch((e) => console.warn('Failed to broadcast group UPDATE:', e));
-    } catch {}
+    } catch { }
   };
 
   // Delete group permanently with tombstone tracking so it never returns
@@ -4367,7 +4367,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           originClientId: clientIdRef.current
         })
       }).catch((e) => console.warn('Failed to broadcast group DELETE:', e));
-    } catch {}
+    } catch { }
 
     // Explicitly delete from Supabase relational tables immediately
     (async () => {
@@ -4508,8 +4508,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     const updatedTeachers = data.teachers.some((t) => t.id === teacher!.id)
       ? data.teachers.map((t) =>
-          t.id === teacher!.id ? { ...t, paidAmount: newPaidAmount, paymentHistory: updatedHistory } : t
-        )
+        t.id === teacher!.id ? { ...t, paidAmount: newPaidAmount, paymentHistory: updatedHistory } : t
+      )
       : [...data.teachers, { ...teacher, paidAmount: newPaidAmount, paymentHistory: updatedHistory }];
 
     const updatedData = { ...data, teachers: updatedTeachers };
@@ -4540,7 +4540,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // Update pricing tier
   const updatePricingTier = (id: string, fields: Partial<PricingTier>) => {
     const updatedTiers = data.pricingTiers.map((t) => (t.id === id ? { ...t, ...fields } : t));
-    
+
     // Recalculate all students with the new tiers
     const updatedGroupData: Record<string, GroupSheet> = {};
     for (const [gid, gSheet] of Object.entries(data.groupData)) {
@@ -4623,7 +4623,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           originClientId: clientIdRef.current
         })
       }).catch((e) => console.warn('Failed to broadcast sessionDates UPDATE:', e));
-    } catch {}
+    } catch { }
   };
 
   // Dynamically change the number of sessions for a group
