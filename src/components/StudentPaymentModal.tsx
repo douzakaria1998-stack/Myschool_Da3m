@@ -9,6 +9,7 @@ import { sanitizePrintTitle } from '../utils/printTitleUtils';
 import { saveReceiptPdfToServer } from '../utils/receiptSaveUtils';
 import { printHtmlSafely, buildThermalReceiptDocumentHtml } from '../utils/printUtils';
 import { RECEIPT_LOGO_SRC } from '../utils/receiptLogo';
+import { getReceiptAbsenceInfo } from '../utils/absenceReceiptUtils';
 
 interface Props {
   groupId: string;
@@ -53,6 +54,23 @@ export default function StudentPaymentModal({ groupId, student, onClose }: Props
       group
     );
   }, [student, discount, customDiscountFee, discountDuration, payments, group, data.pricingTiers]);
+
+  // Absence note for the receipt: missed sessions are not charged and the receipt says so
+  const liveAbsenceNote = useMemo(() => {
+    if (!group) return undefined;
+    return getReceiptAbsenceInfo(
+      {
+        ...student,
+        discount,
+        customDiscountFee: discount === 'custom' ? customDiscountFee : undefined,
+        payments: payments.map((p) => (p === '' ? '' : Number(p) || 0))
+      },
+      groupId,
+      group,
+      data.pricingTiers,
+      calcStudentFinancesPure
+    )?.note;
+  }, [student, discount, customDiscountFee, payments, group, groupId, data.pricingTiers]);
 
   const handlePaymentChange = (index: number, val: string) => {
     const next = [...payments];
@@ -209,6 +227,7 @@ export default function StudentPaymentModal({ groupId, student, onClose }: Props
               </tr>
             </tbody>
           </table>
+          ${liveAbsenceNote ? `<div style="border: 1px dashed #b45309; background: #fffbeb; color: #78350f; border-radius: 8px; padding: 10px 14px; margin-bottom: 12px;">⚠ ملاحظة: ${liveAbsenceNote}</div>` : ''}
           <div class="footer">
             <p>شكراً لثقتكم بمؤسستنا - مع تمنياتنا لجميع التلاميذ بالتفوق والنجاح</p>
             <p>ختم وإمضاء الإدارة</p>
@@ -264,7 +283,8 @@ export default function StudentPaymentModal({ groupId, student, onClose }: Props
         balance: -Math.max(0, balance),
         sessionNumber,
         totalSessions,
-        sessionDate: sessionDate || undefined
+        sessionDate: sessionDate || undefined,
+        absenceNote: liveAbsenceNote
       },
       receiptTitle
     );

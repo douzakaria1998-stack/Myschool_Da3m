@@ -2,7 +2,7 @@
 
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import Link from 'next/link';
-import { useApp } from '../../context/AppContext';
+import { useApp, calcStudentFinancesPure } from '../../context/AppContext';
 import { AttendanceStatus, StudentRecord, Teacher } from '../../types';
 import { useRouter } from 'next/navigation';
 import {
@@ -34,7 +34,8 @@ import {
   AlertTriangle,
   RotateCcw,
   ArrowLeftRight,
-  ArrowLeft
+  ArrowLeft,
+  PlayCircle
 } from 'lucide-react';
 import StudentPaymentModal from '../../components/StudentPaymentModal';
 import AddStudentModal from '../../components/AddStudentModal';
@@ -65,7 +66,9 @@ import {
   updateGroupScheduleDates,
   getStudentSessionInfo,
   recalculateSubsequentDates,
-  getDefaultSessionIndex
+  getDefaultSessionIndex,
+  isDormantStudent,
+  isNeverStartedAtCourseEnd
 } from '../../utils/sessionUtils';
 
 export default function AttendancePage() {
@@ -81,7 +84,9 @@ export default function AttendancePage() {
     getGroupStats,
     updateSessionDates,
     endSessionAndMarkAbsent,
-    updateGroup
+    updateGroup,
+    activateDormantStudent,
+    removeNeverStartedStudents
   } = useApp();
 
   const router = useRouter();
@@ -121,7 +126,10 @@ export default function AttendancePage() {
 
   const [searchQuery, setSearchQuery] = useState('');
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const [filterDebt, setFilterDebt] = useState<'all' | 'debt' | 'paid' | 'exempt'>('all');
+  const [filterDebt, setFilterDebt] = useState<'all' | 'debt' | 'paid' | 'exempt' | 'dormant'>('all');
+  // Dormant student activation ("starts attending from session N")
+  const [activationTarget, setActivationTarget] = useState<StudentRecord | null>(null);
+  const [activationStartIdx, setActivationStartIdx] = useState<number>(0);
   const [activeStudentForPayment, setActiveStudentForPayment] = useState<StudentRecord | null>(null);
   const [actionStudentTarget, setActionStudentTarget] = useState<StudentRecord | null>(null);
   const [isAddStudentOpen, setIsAddStudentOpen] = useState(false);
@@ -287,6 +295,7 @@ export default function AttendancePage() {
     if (filterDebt === 'debt') return s.debt > 0;
     if (filterDebt === 'paid') return s.debt === 0 && s.fee > 0;
     if (filterDebt === 'exempt') return s.discount === '0';
+    if (filterDebt === 'dormant') return isDormantStudent(s);
     return true;
   });
   const filteredStudents = searchQuery.trim()
@@ -303,7 +312,10 @@ export default function AttendancePage() {
     if (!group || selectedSessionStatsIndex < 0) {
       return { present: 0, absent: 0, makeup: 0, unmarked: 0, total: 0, rate: 0 };
     }
-    const targetStudents = filteredStudents.length > 0 ? filteredStudents : realStudents;
+    const baseStudents = filteredStudents.length > 0 ? filteredStudents : realStudents;
+    // Dormant (never-started) students are not part of the group headcount
+    const activeOnly = baseStudents.filter((s) => !isDormantStudent(s));
+    const targetStudents = activeOnly.length > 0 ? activeOnly : baseStudents;
     let present = 0;
     let absent = 0;
     let makeup = 0;
@@ -327,6 +339,31 @@ export default function AttendancePage() {
   if (!group) {
     return <div>لم يتم العثور على الفوج المطلوب.</div>;
   }
+
+  // ---- Dormant / never-started students ----
+  const activationCycleSessions = group.sessionCount || group.sessionDates?.length || 4;
+  const defaultActivationIdx = (() => {
+    if (todaySessionIndex !== -1 && todaySessionIndex < activationCycleSessions) return todaySessionIndex;
+    const todayStr = formatToYYYYMMDD(new Date());
+    const upcoming = (group.sessionDates || []).findIndex((d) => {
+      const f = formatToYYYYMMDD(d);
+      return Boolean(f) && f >= todayStr;
+    });
+    if (upcoming !== -1 && upcoming < activationCycleSessions) return upcoming;
+    return Math.max(0, activationCycleSessions - 1);
+  })();
+  const groupIsEndedForCleanup = isGroupEnded(group, undefined, data.pricingTiers);
+  const neverStartedCount = groupIsEndedForCleanup
+    ? realStudents.filter((s) => isNeverStartedAtCourseEnd(s)).length
+    : 0;
+  const activationPreview = activationTarget
+    ? calcStudentFinancesPure(
+        { ...activationTarget, startSessionIndex: activationStartIdx },
+        group.type,
+        data.pricingTiers,
+        group
+      )
+    : null;
 
 
   // Save session dates (with explicit confirmation so dates are never changed by mistake)
@@ -1278,6 +1315,11 @@ export default function AttendancePage() {
                 <div>
                   <span style={{ fontSize: '0.75rem', color: 'var(--md-sys-color-on-surface-variant)' }}>عدد التلاميذ</span>
                   <div style={{ fontSize: '1.25rem', fontWeight: 800 }}>{groupStats.studentCount} تلميذ</div>
+                  {groupStats.dormantCount > 0 && (
+                    <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--md-sys-color-outline)' }}>
+                      + {groupStats.dormantCount} لم يبدؤوا (غير محتسبين)
+                    </div>
+                  )}
                 </div>
                 <div>
                   <span style={{ fontSize: '0.75rem', color: 'var(--md-sys-color-on-surface-variant)' }}>المطلوب (المجموع)</span>
@@ -1484,7 +1526,8 @@ export default function AttendancePage() {
               { id: 'all', label: 'الجميع' },
               { id: 'debt', label: 'عليهم دين ⚠️' },
               { id: 'paid', label: 'مسدد بالكامل ✓' },
-              { id: 'exempt', label: 'معفى' }
+              { id: 'exempt', label: 'معفى' },
+              { id: 'dormant', label: `لم يبدؤوا 💤${groupStats.dormantCount > 0 ? ` (${groupStats.dormantCount})` : ''}` }
             ].map((tab) => (
               <button
                 key={tab.id}
@@ -1504,6 +1547,35 @@ export default function AttendancePage() {
               </button>
             ))}
           </div>
+
+          {neverStartedCount > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                const ok = window.confirm(
+                  `انتهى الفوج ${group.groupId}.\nسيتم نقل ${neverStartedCount} تلميذ لم يحضر أي حصة (ولم يدفع) إلى سلة المحذوفات.\nهل تريد المتابعة؟`
+                );
+                if (ok) removeNeverStartedStudents(group.groupId);
+              }}
+              className="m3-btn m3-btn-sm"
+              title="إزالة التلاميذ الذين لم يحضروا أي حصة حتى نهاية الفوج (يتم ذلك تلقائياً بعد يوم من آخر حصة)"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '6px 14px',
+                borderRadius: 'var(--md-shape-full)',
+                backgroundColor: '#fef2f2',
+                color: '#b91c1c',
+                border: '1px solid #fecaca',
+                fontWeight: 700,
+                fontSize: '0.8rem'
+              }}
+            >
+              <UserX size={15} />
+              إزالة من لم يحضر ({neverStartedCount})
+            </button>
+          )}
 
           {/* Print All Group Badges Button (Matching user screenshot red rectangle) */}
           <button
@@ -2066,18 +2138,53 @@ export default function AttendancePage() {
               filteredStudents.map((student, sIdx) => {
                 const cycleSessions = group.sessionCount || 4;
                 const groupEnded = isGroupEnded(group, undefined, data.pricingTiers);
-                const sessionInfo = getStudentSessionInfo(student.attendance, cycleSessions, student.totalReceived, groupEnded);
+                const sessionInfo = getStudentSessionInfo(student.attendance, cycleSessions, student.totalReceived, groupEnded, student.startSessionIndex);
                 const studentCountedSessions = sessionInfo.countedSessions;
+                const dormant = isDormantStudent(student);
+                const displayFee = dormant ? 0 : student.fee;
+                const displayDebt = dormant ? 0 : student.debt;
 
                 return (
-                  <tr key={student.rowId}>
+                  <tr key={student.rowId} style={dormant ? { backgroundColor: 'var(--md-sys-color-surface-container-low, #f8fafc)' } : undefined}>
                     <td style={{ textAlign: 'center', color: 'var(--md-sys-color-outline)', fontWeight: 600 }}>
                       {sIdx + 1}
                     </td>
 
                     {/* Student Name */}
-                    <td style={{ fontWeight: 700, color: 'var(--md-sys-color-on-surface)' }}>
+                    <td style={{ fontWeight: 700, color: dormant ? 'var(--md-sys-color-outline)' : 'var(--md-sys-color-on-surface)' }}>
                       {student.name}
+                      {dormant && (
+                        <span
+                          title="لم يحضر أي حصة بعد — غير محتسب في المبالغ ولا في عدد تلاميذ الفوج حتى يتم تفعيله أو تسجيل حضوره"
+                          style={{
+                            marginRight: '6px',
+                            fontSize: '0.68rem',
+                            fontWeight: 800,
+                            padding: '1px 6px',
+                            borderRadius: '4px',
+                            backgroundColor: '#e2e8f0',
+                            color: '#475569'
+                          }}
+                        >
+                          لم يبدأ 💤
+                        </span>
+                      )}
+                      {!dormant && typeof student.startSessionIndex === 'number' && student.totalAttendance === 0 && (
+                        <span
+                          title="تم تفعيل التلميذ — يُحتسب ابتداءً من هذه الحصة"
+                          style={{
+                            marginRight: '6px',
+                            fontSize: '0.68rem',
+                            fontWeight: 800,
+                            padding: '1px 6px',
+                            borderRadius: '4px',
+                            backgroundColor: '#dcfce7',
+                            color: '#166534'
+                          }}
+                        >
+                          يبدأ من الحصة {student.startSessionIndex + 1}
+                        </span>
+                      )}
                     </td>
 
                     {/* Phone */}
@@ -2181,8 +2288,8 @@ export default function AttendancePage() {
                     </td>
 
                     {/* Total Fee */}
-                    <td style={{ textAlign: 'center', fontWeight: 700 }}>
-                      {student.fee.toLocaleString()}
+                    <td style={{ textAlign: 'center', fontWeight: 700, color: dormant ? 'var(--md-sys-color-outline)' : undefined }}>
+                      {displayFee.toLocaleString()}
                     </td>
 
                     {/* Total Received (Clickable to open payment modal) */}
@@ -2211,16 +2318,18 @@ export default function AttendancePage() {
                           fontWeight: 800,
                           fontSize: '0.9rem',
                           color:
-                            student.debt > 0
+                            displayDebt > 0
                               ? 'var(--status-absent)'
-                              : student.fee === 0 && student.totalReceived === 0
+                              : dormant || (displayFee === 0 && student.totalReceived === 0)
                               ? 'var(--md-sys-color-outline)'
                               : 'var(--status-present)'
                         }}
                       >
-                        {student.debt > 0
-                          ? `${student.debt.toLocaleString()} دج`
-                          : student.fee === 0 && student.totalReceived === 0
+                        {displayDebt > 0
+                          ? `${displayDebt.toLocaleString()} دج`
+                          : dormant
+                          ? 'لم يبدأ'
+                          : displayFee === 0 && student.totalReceived === 0
                           ? '—'
                           : 'مسدد ✓'}
                       </span>
@@ -2238,6 +2347,19 @@ export default function AttendancePage() {
                     {/* Actions */}
                     <td style={{ textAlign: 'center' }}>
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}>
+                        {dormant && (
+                          <button
+                            onClick={() => {
+                              setActivationTarget(student);
+                              setActivationStartIdx(defaultActivationIdx);
+                            }}
+                            className="m3-btn-text"
+                            title="تفعيل التلميذ — يبدأ الحضور من حصة محددة (يُحتسب المبلغ للحصص المتبقية فقط)"
+                            style={{ padding: '6px', color: '#16a34a' }}
+                          >
+                            <PlayCircle size={17} />
+                          </button>
+                        )}
                         <button
                           onClick={() => setActiveStudentForPayment(student)}
                           className="m3-btn-text"
@@ -2271,6 +2393,104 @@ export default function AttendancePage() {
           </tbody>
         </table>
       </div>
+
+      {/* Dormant student activation modal */}
+      {activationTarget && activationPreview && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(0,0,0,0.55)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 260,
+            backdropFilter: 'blur(3px)'
+          }}
+          onClick={() => setActivationTarget(null)}
+        >
+          <div
+            style={{
+              backgroundColor: '#fff',
+              padding: '24px',
+              borderRadius: 'var(--md-shape-xl)',
+              maxWidth: '460px',
+              width: '92%',
+              boxShadow: 'var(--md-elevation-5)',
+              direction: 'rtl'
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: '#166534', marginBottom: '12px' }}>
+              <PlayCircle size={22} />
+              <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800 }}>تفعيل التلميذ: {activationTarget.name}</h3>
+            </div>
+            <p style={{ fontSize: '0.85rem', color: '#475569', marginTop: 0 }}>
+              هذا التلميذ لم يحضر أي حصة بعد ولا يُحتسب عليه أي مبلغ. اختر الحصة التي سيبدأ منها الحضور،
+              وسيُحتسب المبلغ للحصص المتبقية فقط.
+            </p>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '14px' }}>
+              {Array.from({ length: activationCycleSessions }).map((_, idx) => {
+                const dateStr = group.sessionDates?.[idx] ? formatToYYYYMMDD(group.sessionDates[idx]) : '';
+                const isSel = idx === activationStartIdx;
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => setActivationStartIdx(idx)}
+                    style={{
+                      padding: '6px 10px',
+                      borderRadius: '8px',
+                      border: isSel ? '2px solid #16a34a' : '1px solid #e2e8f0',
+                      backgroundColor: isSel ? '#f0fdf4' : '#fff',
+                      color: isSel ? '#166534' : '#1e293b',
+                      fontWeight: 800,
+                      fontSize: '0.8rem',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    الحصة {idx + 1}
+                    {dateStr && <div style={{ fontSize: '0.68rem', fontWeight: 600, color: '#64748b' }}>{dateStr}</div>}
+                  </button>
+                );
+              })}
+            </div>
+            <div
+              style={{
+                backgroundColor: '#f8fafc',
+                border: '1px solid #e2e8f0',
+                borderRadius: '8px',
+                padding: '10px 12px',
+                fontSize: '0.85rem',
+                marginBottom: '16px'
+              }}
+            >
+              <div>
+                الحصص المحتسبة: <strong>{Math.max(0, activationCycleSessions - activationStartIdx)}</strong> من {activationCycleSessions}
+              </div>
+              <div>
+                المبلغ المطلوب: <strong style={{ color: '#b91c1c' }}>{activationPreview.fee.toLocaleString()} دج</strong>
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
+              <button type="button" className="m3-btn-text" onClick={() => setActivationTarget(null)}>
+                إلغاء
+              </button>
+              <button
+                type="button"
+                className="m3-btn m3-btn-sm"
+                style={{ backgroundColor: '#16a34a', color: '#fff', fontWeight: 800 }}
+                onClick={() => {
+                  activateDormantStudent(group.groupId, activationTarget.rowId, activationStartIdx);
+                  setActivationTarget(null);
+                }}
+              >
+                تفعيل ابتداءً من الحصة {activationStartIdx + 1}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Payment & Installment Modal */}
       {activeStudentForPayment && (

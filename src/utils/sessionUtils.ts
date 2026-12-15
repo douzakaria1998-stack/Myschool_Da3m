@@ -1206,6 +1206,51 @@ export function getSuggestedGroupIds(
   return suggestions;
 }
 
+/**
+ * DORMANT / NOT-YET-STARTED student rule:
+ * A student is dormant while they have NOT attended a single session in this group
+ * (no P / ح / C / M / م marks), have NOT paid anything, and have NOT been explicitly
+ * activated by the admin (startSessionIndex undefined).
+ * Dormant students are financially invisible: fee = 0, debt = 0, and they are excluded
+ * from group financial totals and headcounts.
+ */
+export function hasAnyAttendedSession(attendance?: (string | null | undefined)[]): boolean {
+  if (!Array.isArray(attendance)) return false;
+  return attendance.some((a) => ['P', 'C', 'ح', 'M', 'م'].includes(String(a || '').trim().toUpperCase()));
+}
+
+export function getStudentPaymentsTotal(student: { payments?: (number | string)[]; totalReceived?: number }): number {
+  if (Array.isArray(student?.payments)) {
+    return student.payments.reduce<number>((sum, p) => {
+      const val = typeof p === 'number' ? p : parseFloat(String(p));
+      return sum + (isNaN(val) ? 0 : val);
+    }, 0);
+  }
+  return typeof student?.totalReceived === 'number' ? student.totalReceived : 0;
+}
+
+export function isDormantStudent(student: any): boolean {
+  if (!student) return false;
+  if (typeof student.startSessionIndex === 'number' && student.startSessionIndex >= 0) return false;
+  if (hasAnyAttendedSession(student.attendance)) return false;
+  if (getStudentPaymentsTotal(student) > 0) return false;
+  return true;
+}
+
+/**
+ * A student is "never started" at course end when the group is finished and the student
+ * still has 0 attended sessions and 0 payments. Transfer records (CH) are kept as history.
+ */
+export function isNeverStartedAtCourseEnd(student: any): boolean {
+  if (!student) return false;
+  if (hasAnyAttendedSession(student.attendance)) return false;
+  if (getStudentPaymentsTotal(student) > 0) return false;
+  if (Array.isArray(student.attendance) && student.attendance.some((a: any) => String(a || '').trim().toUpperCase() === 'CH')) {
+    return false;
+  }
+  return true;
+}
+
 export interface StudentSessionInfo {
   firstActiveIndex: number;
   countedSessions: number;
@@ -1224,7 +1269,8 @@ export function getStudentSessionInfo(
   attendance: (string | null | undefined)[],
   cycleSessions: number = 4,
   payments?: (number | string | null | undefined)[] | number,
-  isGroupEnded: boolean = false
+  isGroupEnded: boolean = false,
+  startSessionIndex?: number
 ): StudentSessionInfo {
   const cycleAtt = (attendance || []).slice(0, cycleSessions);
   const hasSuspended = cycleAtt.includes('S');
@@ -1281,6 +1327,11 @@ export function getStudentSessionInfo(
       firstActiveIndex = i;
       break;
     }
+  }
+
+  // Explicit admin activation ("starts from session N"): bill from that session onward.
+  if (typeof startSessionIndex === 'number' && startSessionIndex >= 0 && startSessionIndex < cycleSessions) {
+    firstActiveIndex = firstActiveIndex === -1 ? startSessionIndex : Math.min(firstActiveIndex, startSessionIndex);
   }
 
   const isSessionCounted = (sessionIdx: number): boolean => {

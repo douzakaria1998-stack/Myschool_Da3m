@@ -29,6 +29,7 @@ import { printHtmlSafely, ThermalReceiptData, buildThermalReceiptDocumentHtml, b
 import { DiscountType, DiscountDuration } from '../types';
 import DiscountEditorControl, { formatDiscountLabel } from './DiscountEditorControl';
 import { RECEIPT_LOGO_SRC } from '../utils/receiptLogo';
+import { getReceiptAbsenceInfo } from '../utils/absenceReceiptUtils';
 
 interface Props {
   isOpen: boolean;
@@ -54,6 +55,7 @@ interface EnrolledGroupItem {
   discount?: DiscountType;
   customDiscountFee?: number;
   discountDuration?: DiscountDuration;
+  absenceNote?: string;
 }
 
 function formatTiming(t?: string | number): string {
@@ -231,7 +233,14 @@ export default function MultiGroupPaymentModal({
           isSelected: shouldSelect,
           discount: found.discount,
           customDiscountFee: found.customDiscountFee,
-          discountDuration: found.discountDuration
+          discountDuration: found.discountDuration,
+          absenceNote: getReceiptAbsenceInfo(
+            found,
+            gid,
+            { ...group, type: targetType, isVip: isVipGroup },
+            data.pricingTiers,
+            calcStudentFinancesPure
+          )?.note
         });
       }
     });
@@ -630,9 +639,59 @@ export default function MultiGroupPaymentModal({
     const printTime = new Date().toLocaleTimeString('ar-DZ', { hour: '2-digit', minute: '2-digit' });
     const receiptNo = `PAY-${Date.now().toString().slice(-6)}`;
 
-    const recordsToPrint = receiptScope === 'paid_only'
+    const recordsToPrint = (receiptScope === 'paid_only'
       ? results.filter((r) => r.paidNow > 0 || r.totalReceived > 0)
-      : results;
+      : [...results]);
+
+    // Absence notes: sessions the student did not attend are not charged -> say so on the receipt.
+    const findStudentInGroup = (gid: string, rowId?: number) => {
+      const gSheet = data.groupData[gid];
+      return gSheet?.students?.find(
+        (s) =>
+          !isSummaryRow(s, gid) &&
+          ((rowId && rowId > 0 && s.rowId === rowId) ||
+            (selectedStudent.barcode && s.barcode && s.barcode.toUpperCase() === selectedStudent.barcode.toUpperCase()) ||
+            normalizeArabicName(s.name) === normalizeArabicName(selectedStudent.name))
+      );
+    };
+    const absenceNoteFor = (gid: string, rowId?: number): string | undefined => {
+      const gSheet = data.groupData[gid];
+      if (!gSheet) return undefined;
+      const meta = data.groups.find((g) => g.id === gid);
+      const isVipGroup =
+        isVipGroupId(gid) || Boolean(gSheet.isVip) || Boolean(meta?.isVip) || Boolean((gSheet.type || meta?.type || '').includes('10000'));
+      const groupType = gSheet.type || meta?.type || (isVipGroup ? '4-10000' : '4-2500');
+      const info = getReceiptAbsenceInfo(
+        findStudentInGroup(gid, rowId),
+        gid,
+        { ...gSheet, type: groupType, isVip: isVipGroup },
+        data.pricingTiers,
+        calcStudentFinancesPure
+      );
+      return info?.note;
+    };
+
+    // Also list enrolled groups that were NOT charged because of absence (nothing to pay there),
+    // so the receipt explicitly explains why their amount is missing from the total.
+    const normActiveFilter = normalizeSubjectName(activeSubjectFilter);
+    groupItems.forEach((item) => {
+      if (recordsToPrint.some((r) => r.groupId === item.groupId)) return;
+      if (activeSubjectFilter && normalizeSubjectName(item.subject) !== normActiveFilter) return;
+      if (!item.isSelected && item.currentDebt > 0) return; // deliberately left out by the operator
+      if (!absenceNoteFor(item.groupId)) return;
+      recordsToPrint.push({
+        groupId: item.groupId,
+        rowId: 0,
+        fee: item.totalFee,
+        paidNow: 0,
+        totalReceived: item.totalReceived,
+        debt: item.currentDebt
+      });
+    });
+
+    const absenceNotes = recordsToPrint
+      .map((r) => absenceNoteFor(r.groupId, r.rowId))
+      .filter((n): n is string => Boolean(n));
 
     const grandTotalPaidNow = recordsToPrint.reduce((s, r) => s + r.paidNow, 0);
     const grandTotalReceived = recordsToPrint.reduce((s, r) => s + (r.paidNow > 0 ? r.paidNow : r.totalReceived), 0);
@@ -678,7 +737,8 @@ export default function MultiGroupPaymentModal({
           balance: -Math.max(0, rec.debt),
           sessionNumber: sIdx + 1,
           totalSessions: sTotal,
-          sessionDate: sDate || undefined
+          sessionDate: sDate || undefined,
+          absenceNote: absenceNoteFor(rec.groupId, rec.rowId)
         };
       });
 
@@ -776,6 +836,7 @@ export default function MultiGroupPaymentModal({
             const sTotal = gSheet?.sessionDates?.length || gSheet?.sessionCount || 4;
             const sDate = gSheet?.sessionDates?.[sIdx] ? formatToYYYYMMDD(gSheet.sessionDates[sIdx]) : '';
             const amountDisplay = rec.paidNow > 0 ? rec.paidNow : rec.totalReceived;
+            const rowAbsenceNote = absenceNoteFor(rec.groupId, rec.rowId);
             return `
                     <tr>
                       <td style="font-weight: 800; text-align: center;">${rec.groupId}</td>
@@ -784,10 +845,11 @@ export default function MultiGroupPaymentModal({
                       <td style="text-align: center; font-weight: 800; color: #000;">الحصة ${sIdx + 1} من ${sTotal}${sDate ? `<br/><small style="color:#111; font-weight:700;">(${sDate})</small>` : ''}</td>
                       <td style="text-align: center;">${rec.fee.toLocaleString()} دج</td>
                       <td style="text-align: center; font-weight: 800; color: #0284c7;">${amountDisplay.toLocaleString()} دج</td>
-                      <td style="text-align: center; font-weight: 900; color: ${rec.debt > 0 ? '#b91c1c' : '#15803d'};">
-                        ${rec.debt > 0 ? `متبقي دين: ${rec.debt.toLocaleString()} دج` : 'مسدد بالكامل ✓'}
+                      <td style="text-align: center; font-weight: 900; color: ${rec.debt > 0 ? '#b91c1c' : rowAbsenceNote && rec.fee <= 0 ? '#92400e' : '#15803d'};">
+                        ${rec.debt > 0 ? `متبقي دين: ${rec.debt.toLocaleString()} دج` : rowAbsenceNote && rec.fee <= 0 ? 'غير محتسب (غياب)' : 'مسدد بالكامل ✓'}
                       </td>
                     </tr>
+                    ${rowAbsenceNote ? `<tr><td colspan="7" style="background: #fffbeb; color: #92400e; font-size: 13px;">⚠ ${rowAbsenceNote}</td></tr>` : ''}
                   `;
           })
           .join('')}
@@ -804,6 +866,11 @@ export default function MultiGroupPaymentModal({
                 <span>${grandTotalDebt > 0 ? `${grandTotalDebt.toLocaleString()} دج` : 'مسدد بالكامل ✓'}</span>
               </div>
             </div>
+            ${absenceNotes.length > 0 ? `
+            <div style="margin-top: 14px; border: 1px dashed #b45309; background: #fffbeb; border-radius: 8px; padding: 10px 14px; color: #78350f;">
+              <div style="font-weight: 900; margin-bottom: 4px;">ملاحظات الغياب (مبالغ غير محتسبة):</div>
+              ${absenceNotes.map((n) => `<div>• ${n}</div>`).join('')}
+            </div>` : ''}
 
             <div class="footer">
               <p>شكراً لثقتكم بمؤسستنا - نتمنى لتلميذنا دوام التفوق والنجاح</p>
@@ -1353,6 +1420,23 @@ export default function MultiGroupPaymentModal({
                               {item.currentDebt > 0 ? `${item.currentDebt.toLocaleString()} دج` : 'مسدد بالكامل ✓'}
                             </strong>
                           </div>
+                          {item.absenceNote && (
+                            <div
+                              title={item.absenceNote}
+                              style={{
+                                marginTop: '3px',
+                                fontSize: '0.7rem',
+                                fontWeight: 800,
+                                color: '#92400e',
+                                backgroundColor: '#fffbeb',
+                                border: '1px solid #fde68a',
+                                borderRadius: '4px',
+                                padding: '1px 5px'
+                              }}
+                            >
+                              ⚠ {item.absenceNote.replace(`${item.groupId} — `, '')}
+                            </div>
+                          )}
                         </div>
 
                         {/* Payment Input & Quick buttons */}

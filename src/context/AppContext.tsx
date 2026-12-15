@@ -16,7 +16,8 @@ import {
   PricingTier,
   QueuedReceipt,
   CenterStatsFilter,
-  CenterStatsResult
+  CenterStatsResult,
+  DeletedStudentArchiveItem
 } from '../types';
 import {
   isSummaryRow,
@@ -39,7 +40,9 @@ import {
   resolvePaymentSessionIndex,
   getSeriesPrefix,
   getNextSeriesPrefix,
-  buildGgid
+  buildGgid,
+  isDormantStudent,
+  isNeverStartedAtCourseEnd
 } from '../utils/sessionUtils';
 import { normalizeArabicName } from '../utils/barcodeUtils';
 import { recordPaymentTransaction, removePaymentTransactionsForStudent } from '../utils/paymentLogger';
@@ -132,6 +135,8 @@ interface AppContextType {
   ) => boolean;
   applyStudentCredit: (studentName: string, barcode: string | undefined, targetGroupId: string, amountToApply: number) => boolean;
   updateStudent: (groupId: string, rowId: number, fields: Partial<StudentRecord>) => void;
+  activateDormantStudent: (groupId: string, rowId: number, startSessionIndex: number) => StudentRecord | null;
+  removeNeverStartedStudents: (groupId: string) => number;
   // Group & Teacher Actions
   addGroup: (group: GroupMeta) => void;
   renewGroupWithStudents: (
@@ -157,6 +162,7 @@ interface AppContextType {
   importDataJson: (jsonData: string) => boolean;
   getGroupStats: (groupId: string) => {
     studentCount: number;
+    dormantCount: number;
     totalExpected: number;
     totalReceived: number;
     totalTeacherPay: number;
@@ -265,6 +271,22 @@ export const calcStudentFinancesPure = (
 
   const isOneSessionUnpaid = groupEnded && totalAttendance === 1 && totalReceived === 0 && student.discount !== 'تعويض';
 
+  // DORMANT rule: a student who never attended, never paid and was not explicitly activated
+  // is financially invisible (no fee, no debt, no teacher/school share).
+  if (isDormantStudent({ ...student, payments: student.payments || [] })) {
+    return {
+      ...student,
+      fee: 0,
+      totalReceived,
+      teacherPay: 0,
+      schoolEarn: 0,
+      debt: 0,
+      credit: 0,
+      totalAttendance,
+      isDormant: true
+    };
+  }
+
   if (isOneSessionUnpaid) {
     return {
       ...student,
@@ -274,12 +296,19 @@ export const calcStudentFinancesPure = (
       schoolEarn: 0,
       debt: 0,
       credit: 0,
-      totalAttendance
+      totalAttendance,
+      isDormant: false
     };
   }
 
-  // Calculate session info
-  const sessionInfo = getStudentSessionInfo(student.attendance, cycleSessions, totalReceived, groupEnded);
+  // Calculate session info (honours explicit admin activation start session)
+  const sessionInfo = getStudentSessionInfo(
+    student.attendance,
+    cycleSessions,
+    totalReceived,
+    groupEnded,
+    student.startSessionIndex
+  );
   const hasOnlyNonCountedMarks =
     sessionInfo.countedSessions === 0 &&
     cycleAttendance.some((a) => {
@@ -353,7 +382,8 @@ export const calcStudentFinancesPure = (
     schoolEarn,
     debt,
     credit,
-    totalAttendance
+    totalAttendance,
+    isDormant: false
   };
 };
 
@@ -594,6 +624,87 @@ const getNextRenewalDiscount = (
   return { discount: s.discount || '1', customDiscountFee: s.customDiscountFee, discountDuration: undefined };
 };
 
+// Returns true once a group's course is definitively over for "never-started" cleanup:
+// the group is ended AND its last session date is strictly in the past (so a student who
+// shows up late on the final session day is never removed by mistake). Groups without
+// dates fall back to an endedAt timestamp older than 24h.
+const isCourseFinishedForCleanup = (
+  sheet: GroupSheet,
+  meta: GroupMeta | undefined,
+  pricingTiers?: PricingTier[]
+): boolean => {
+  if (!isGroupEnded(sheet, meta, pricingTiers)) return false;
+  const dates = (sheet.sessionDates || meta?.sessionDates || []).filter((d) => Boolean(d && String(d).trim()));
+  const lastDate = dates.length > 0 ? formatToYYYYMMDD(dates[dates.length - 1]) : '';
+  if (lastDate && /^\d{4}\/\d{2}\/\d{2}$/.test(lastDate)) {
+    return formatToYYYYMMDD(new Date()) > lastDate;
+  }
+  const endedAt = sheet.endedAt ?? meta?.endedAt;
+  return typeof endedAt === 'number' && Date.now() - endedAt >= 24 * 60 * 60 * 1000;
+};
+
+// Course-end cleanup: removes students who never attended a single session (and never paid)
+// from groups whose course has finished. Removed rows are archived to the recycle bin so they
+// can be restored. Pass onlyGroupId + force to run on demand for a single group.
+export const purgeNeverStartedStudents = (
+  centerData: CenterData,
+  options?: { onlyGroupId?: string; force?: boolean }
+): { updated: CenterData; removed: number } => {
+  const groupData = centerData.groupData || {};
+  let removed = 0;
+  let workingGroupData: Record<string, GroupSheet> | null = null;
+  const existingDeleted = centerData.deletedStudents || [];
+  const existingIds = new Set(existingDeleted.map((d) => d.id));
+  const newArchive: DeletedStudentArchiveItem[] = [];
+
+  for (const [gid, sheet] of Object.entries(groupData)) {
+    if (options?.onlyGroupId && gid !== options.onlyGroupId) continue;
+    if (!sheet || !Array.isArray(sheet.students) || sheet.students.length === 0) continue;
+    const meta = (centerData.groups || []).find((g) => g.id === gid);
+    const finished = options?.force
+      ? isGroupEnded(sheet, meta, centerData.pricingTiers)
+      : isCourseFinishedForCleanup(sheet, meta, centerData.pricingTiers);
+    if (!finished) continue;
+
+    const toRemove = sheet.students.filter(
+      (s) => !isSummaryRow(s, gid) && s.name && s.name.trim() && isNeverStartedAtCourseEnd(s)
+    );
+    if (toRemove.length === 0) continue;
+
+    const removeIds = new Set(toRemove.map((s) => s.rowId));
+    if (!workingGroupData) workingGroupData = { ...groupData };
+    workingGroupData[gid] = { ...sheet, students: sheet.students.filter((s) => !removeIds.has(s.rowId)) };
+    removed += toRemove.length;
+
+    const now = Date.now();
+    toRemove.forEach((s) => {
+      const archiveId = `nostart-${gid}-${s.rowId}-${(s.barcode || s.name || '').trim()}`;
+      if (existingIds.has(archiveId)) return;
+      existingIds.add(archiveId);
+      newArchive.push({
+        id: archiveId,
+        deletedAt: now,
+        deletedAtStr: new Date(now).toLocaleString('ar-DZ'),
+        groupId: gid,
+        groupSubject: sheet.subject,
+        teacherName: sheet.teacherName,
+        student: { ...s },
+        reason: 'حذف تلقائي: لم يحضر أي حصة حتى نهاية الفوج'
+      });
+    });
+  }
+
+  if (!workingGroupData || removed === 0) return { updated: centerData, removed: 0 };
+  return {
+    updated: {
+      ...centerData,
+      groupData: workingGroupData,
+      deletedStudents: [...newArchive, ...existingDeleted]
+    },
+    removed
+  };
+};
+
 // Auto-renew ended tail groups in each GGID series, carrying over the exact student list
 const autoRenewEndedGroups = (centerData: CenterData): { updated: CenterData; changed: boolean } => {
   const groups = centerData.groups || [];
@@ -633,7 +744,7 @@ const autoRenewEndedGroups = (centerData: CenterData): { updated: CenterData; ch
     if (!isGroupEnded(tailSheet, tailMeta, centerData.pricingTiers)) continue;
 
     const genuineStudents = (tailSheet.students || []).filter(
-      (s) => !isSummaryRow(s, tailMeta.id) && s.name && s.name.trim()
+      (s) => !isSummaryRow(s, tailMeta.id) && s.name && s.name.trim() && !isNeverStartedAtCourseEnd(s)
     );
     if (genuineStudents.length === 0) continue;
 
@@ -1317,7 +1428,10 @@ const sanitizeData = (centerData: CenterData): { cleaned: CenterData; changed: b
     deletedStudents: centerData.deletedStudents || []
   };
 
-  const { updated: finalRenewed, changed: renewChanged } = autoRenewEndedGroups(preRenewed);
+  const { updated: purgedPreRenew, removed: purgedCount } = purgeNeverStartedStudents(preRenewed);
+  if (purgedCount > 0) changed = true;
+
+  const { updated: finalRenewed, changed: renewChanged } = autoRenewEndedGroups(purgedPreRenew);
   if (renewChanged) changed = true;
 
   return {
@@ -2253,7 +2367,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // Save changes locally and debounce sync to Supabase
   const persistData = (newData: CenterData) => {
     const now = Date.now();
-    const { updated: autoRenewedData } = autoRenewEndedGroups(newData);
+    const { updated: purgedData } = purgeNeverStartedStudents(newData);
+    const { updated: autoRenewedData } = autoRenewEndedGroups(purgedData);
     const stampedData: CenterData = {
       ...autoRenewedData,
       paymentTransactions: autoRenewedData.paymentTransactions || dataRef.current.paymentTransactions || [],
@@ -3905,6 +4020,48 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     persistData(updatedData);
   };
 
+  // Explicit admin activation of a dormant (never-attended) student:
+  // "this student will begin attending from session N" -> bill only the remaining sessions
+  // (pro-rated from startSessionIndex to the end of the cycle) and mark them active.
+  const activateDormantStudent = (groupId: string, rowId: number, startSessionIndex: number): StudentRecord | null => {
+    const currentData = dataRef.current;
+    const group = currentData.groupData[groupId];
+    if (!group) return null;
+    const target = group.students.find((s) => s.rowId === rowId);
+    if (!target) return null;
+
+    const cycleSessions = group.sessionCount || group.sessionDates?.length || 4;
+    const safeStart = Math.min(Math.max(0, Math.floor(startSessionIndex)), cycleSessions - 1);
+
+    let activated: StudentRecord | null = null;
+    const updatedStudents = group.students.map((s) => {
+      if (s.rowId !== rowId) return s;
+      activated = calculateStudentFinances(
+        { ...s, startSessionIndex: safeStart, activatedAt: new Date().toISOString() },
+        group.type,
+        currentData.pricingTiers,
+        group
+      );
+      return activated;
+    });
+
+    persistData({
+      ...currentData,
+      groupData: {
+        ...currentData.groupData,
+        [groupId]: { ...group, students: updatedStudents }
+      }
+    });
+    return activated;
+  };
+
+  // On-demand course-end cleanup for one group (removes never-attended students to the recycle bin)
+  const removeNeverStartedStudents = (groupId: string): number => {
+    const { updated, removed } = purgeNeverStartedStudents(dataRef.current, { onlyGroupId: groupId, force: true });
+    if (removed > 0) persistData(updated);
+    return removed;
+  };
+
 
   // Add group
   const addGroup = (groupMeta: GroupMeta) => {
@@ -4684,6 +4841,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!group || !group.students) {
       return {
         studentCount: 0,
+        dormantCount: 0,
         totalExpected: 0,
         totalReceived: 0,
         totalTeacherPay: 0,
@@ -4693,7 +4851,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       };
     }
 
-    const realStudents = group.students.filter((s) => !isSummaryRow(s, groupId));
+    const allRealStudents = group.students.filter((s) => !isSummaryRow(s, groupId));
+    // Dormant (never attended / never paid / not activated) students are excluded from
+    // headcount and all financial aggregates.
+    const realStudents = allRealStudents.filter((s) => !isDormantStudent(s));
+    const dormantCount = allRealStudents.length - realStudents.length;
     const studentCount = realStudents.length;
     let totalExpected = 0;
     let totalReceived = 0;
@@ -4714,7 +4876,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       totalDebt += s.debt && s.debt > 0 ? s.debt : 0;
       totalPresentSlots += (s.attendance || []).filter((a) => a === 'P' || a === 'M').length;
 
-      const info = getStudentSessionInfo(s.attendance, cycleSessions, s.totalReceived, groupEnded);
+      const info = getStudentSessionInfo(s.attendance, cycleSessions, s.totalReceived, groupEnded, s.startSessionIndex);
       const isOneSessionUnpaid = groupEnded && (s.attendance || []).filter((a) => a === 'P' || a === 'M').length === 1 && (s.totalReceived || 0) === 0 && s.discount !== 'تعويض';
       totalPossibleSlots += info.countedSessions > 0 ? info.countedSessions : (isOneSessionUnpaid ? 0 : cycleSessions);
     });
@@ -4723,6 +4885,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     return {
       studentCount,
+      dormantCount,
       totalExpected,
       totalReceived,
       totalTeacherPay,
@@ -4809,7 +4972,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         sessionCount: g.sessionCount || 4
       };
       const isAct = isGroupActive(groupMeta, g, data.pricingTiers);
-      const real = (g.students || []).filter((s) => !isSummaryRow(s, gid));
+      const real = (g.students || []).filter((s) => !isSummaryRow(s, gid) && !isDormantStudent(s));
       totalCenterStudents += real.length;
       if (isAct) {
         totalCenterActiveStudents += real.length;
@@ -4869,7 +5032,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (g.teacherName) totalTeachersSet.add(g.teacherName);
       matchingSessionsCount += matchedIndices.length;
 
-      const realStudents = (g.students || []).filter((s) => !isSummaryRow(s, gid));
+      const realStudents = (g.students || []).filter((s) => !isSummaryRow(s, gid) && !isDormantStudent(s));
 
       if (isCurrentGroupActive) {
         activeStudentsCount += realStudents.length;
@@ -4907,7 +5070,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
 
     const totalStudents = isAllPeriod && !targetGroupId && !targetGroupType
-      ? Object.values(data.groupData).reduce((sum, g) => sum + (g.students || []).filter((s) => !isSummaryRow(s, g.groupId)).length, 0)
+      ? Object.values(data.groupData).reduce((sum, g) => sum + (g.students || []).filter((s) => !isSummaryRow(s, g.groupId) && !isDormantStudent(s)).length, 0)
       : totalStudentsSet.size;
 
     const totalTeachers = isAllPeriod && !targetGroupId && !targetGroupType
@@ -4983,6 +5146,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         enrollStudentMultiGroups,
         recordMultiGroupPayment,
         deleteStudent,
+        activateDormantStudent,
+        removeNeverStartedStudents,
         deleteStudentGlobally,
         restoreStudent,
         clearRecycleBin,

@@ -4967,6 +4967,15 @@ export default function BarcodeScannerModal({ initialGroupId, onClose, isScreen 
         const reqBarcode = (req.student.barcode || '').trim().toUpperCase();
         const reqNormName = normalizeArabicName(req.student.name || '');
         const targetSubjNorm = normalizeSubjectName(targetSubject);
+        // Session time label for a group (e.g. "18:00" or "14:00 / 18:00" when the two weekly sessions differ)
+        const getGroupTimeLabel = (gid: string): string => {
+          const sh = data.groupData[gid];
+          const mt = data.groups.find((g) => g.id === gid);
+          const t1 = formatGroupTime(String(sh?.time1 || mt?.time1 || ''));
+          const t2 = formatGroupTime(String(sh?.time2 || mt?.time2 || ''));
+          if (t1 && t2 && t1 !== t2) return `${t1} / ${t2}`;
+          return t1 || t2;
+        };
         const coverSourceOptions = Object.entries(data.groupData)
           .filter(([gid]) => gid !== currentTargetGid)
           .map(([gid, sheet]) => {
@@ -5101,6 +5110,11 @@ export default function BarcodeScannerModal({ initialGroupId, onClose, isScreen 
                                   {subj}
                                 </span>
                                 {teacher && <span style={{ fontSize: '0.74rem', color: '#64748b', marginRight: '6px' }}>({teacher})</span>}
+                                {getGroupTimeLabel(ag.groupId) && (
+                                  <span dir="ltr" style={{ fontSize: '0.78rem', fontWeight: 900, color: '#1e293b', marginRight: '6px' }}>
+                                    🕒 {getGroupTimeLabel(ag.groupId)}
+                                  </span>
+                                )}
                               </div>
                             </div>
                             <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#b45309' }}>
@@ -5180,6 +5194,11 @@ export default function BarcodeScannerModal({ initialGroupId, onClose, isScreen 
                                     {opt.subject}
                                   </span>
                                   {opt.teacher && <span style={{ fontSize: '0.74rem', color: '#64748b', marginRight: '6px' }}>({opt.teacher})</span>}
+                                  {getGroupTimeLabel(opt.gid) && (
+                                    <span dir="ltr" style={{ fontSize: '0.78rem', fontWeight: 900, color: '#1e293b', marginRight: '6px' }}>
+                                      🕒 {getGroupTimeLabel(opt.gid)}
+                                    </span>
+                                  )}
                                 </div>
                               </div>
                               <div style={{ textAlign: 'left', flexShrink: 0 }}>

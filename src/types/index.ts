@@ -31,6 +31,9 @@ export interface StudentRecord {
   debt: number; // Outstanding balance (الدين)
   credit?: number; // Available surplus credit/balance for student (رصيد فائض متبقي للتلميذ)
   totalAttendance: number; // Count of attended sessions
+  startSessionIndex?: number; // 0-based session the admin activated this student from (pro-rated billing)
+  activatedAt?: string; // ISO timestamp of explicit admin activation
+  isDormant?: boolean; // Computed: 0 attended sessions, no payments, not activated -> not billed / not counted
 }
 
 export type PaymentTransactionType =
