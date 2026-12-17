@@ -24,13 +24,6 @@ export interface ThermalReceiptData {
   sessionNumber?: number;
   totalSessions?: number;
   sessionDate?: string;
-  /** Explicit absence note, e.g. "BACV58 — الطالب لم يحضر، لم يتم احتساب 10,000 دج" */
-  absenceNote?: string;
-}
-
-function absenceNoteHtml(note?: string): string {
-  if (!note) return '';
-  return `<div style="border: 1px dashed #000; padding: 3px 5px; margin: 4px 0; font-size: 11.5px; line-height: 1.35;">⚠ ملاحظة: ${note}</div>`;
 }
 
 export function getReceiptPrintStamp(): string {
@@ -72,9 +65,8 @@ export function generateReceiptHtml(receipt: ThermalReceiptData): string {
       <div class="divider"></div>
       <div class="flex-row" style="font-size: 13px;">
         <span>الوضعية:</span>
-        <span>${remainingDebt > 0 ? `متبقي: ${remainingDebt} دج` : receipt.absenceNote && !(Number(receipt.totalFee) > 0) ? 'غير محتسب (غياب)' : 'مسدد بالكامل ✓'}</span>
+        <span>${remainingDebt > 0 ? `متبقي: ${remainingDebt} دج` : 'مسدد بالكامل ✓'}</span>
       </div>
-      ${absenceNoteHtml(receipt.absenceNote)}
       <div class="barcode">*${receipt.receiptNo}*</div>
       <div class="center" style="font-size: 11px; margin-top: 2px;">تاريخ الطباعة: <span style="direction: ltr; unicode-bidi: embed;">${getReceiptPrintStamp()}</span></div>
     </div>
@@ -198,9 +190,8 @@ export function buildCombinedThermalDocumentHtml(receipts: ThermalReceiptData[],
           </div>
           <div class="flex-row">
             <span>الوضعية:</span>
-            <span>${debt > 0 ? `متبقي: ${debt} دج` : r.absenceNote && !(Number(r.totalFee) > 0) ? 'غير محتسب (غياب)' : 'مسدد بالكامل ✓'}</span>
+            <span>${debt > 0 ? `متبقي: ${debt} دج` : 'مسدد بالكامل ✓'}</span>
           </div>
-          ${absenceNoteHtml(r.absenceNote)}
         </div>
       `;
     })
