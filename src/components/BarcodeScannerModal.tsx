@@ -110,6 +110,38 @@ const saveDismissedGroupIds = (ids: string[]) => {
 };
 
 // =========================================================================
+// COVERING (SUBSTITUTE) GROUPS STORAGE — persists for the current day so a group added via
+// "إضافة فوج تعويض لهذا اليوم" survives navigating to other pages and coming back.
+// Keyed by date, so yesterday's coverings never leak into today.
+// =========================================================================
+type StoredCoveringGroup = { groupId: string; sessionIndex: number };
+
+const getCoveringStorageKey = () => `da3m_scanner_covering_${formatToYYYYMMDD(new Date())}`;
+
+const loadCoveringGroups = (): StoredCoveringGroup[] => {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(getCoveringStorageKey());
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed)
+      ? parsed.filter((g: any) => g && typeof g.groupId === 'string' && typeof g.sessionIndex === 'number')
+      : [];
+  } catch {
+    return [];
+  }
+};
+
+const saveCoveringGroups = (groups: StoredCoveringGroup[]) => {
+  if (typeof window === 'undefined') return;
+  try {
+    if (groups.length === 0) localStorage.removeItem(getCoveringStorageKey());
+    else localStorage.setItem(getCoveringStorageKey(), JSON.stringify(groups));
+  } catch (err) {
+    console.error('Failed to save covering groups', err);
+  }
+};
+
+// =========================================================================
 // WAITING QUEUE STORAGE ENGINE (PERSISTS ACROSS REFRESH, EXPIRES AFTER 120 MIN)
 // =========================================================================
 const WAITING_QUEUE_STORAGE_KEY = 'da3m_scanner_waiting_queue_v2';
@@ -277,6 +309,62 @@ export default function BarcodeScannerModal({ initialGroupId, onClose, isScreen 
   // Covering groups added specifically for today
   const getTodayInputDate = () => formatToYYYYMMDD(new Date()).replace(/\//g, '-');
   const [coveringGroupIds, setCoveringGroupIds] = useState<string[]>([]);
+  const [coveringHydrated, setCoveringHydrated] = useState(false);
+
+  // Stored covering groups whose group data is not loaded yet (e.g. right after a hard refresh,
+  // before the cloud data arrives). They are restored as soon as the group shows up.
+  const pendingCoveringRef = useRef<StoredCoveringGroup[]>([]);
+
+  const restoreCoveringGroups = (entries: StoredCoveringGroup[]) => {
+    if (entries.length === 0) return;
+    setCoveringGroupIds((prev) => Array.from(new Set([...prev, ...entries.map((g) => g.groupId)])));
+    setActiveGroups((prev) => {
+      const next = [...prev];
+      entries.forEach((cg) => {
+        const idx = next.findIndex((g) => g.groupId === cg.groupId);
+        if (idx === -1) next.push({ groupId: cg.groupId, sessionIndex: cg.sessionIndex });
+        else next[idx] = { ...next[idx], sessionIndex: cg.sessionIndex };
+      });
+      return next;
+    });
+  };
+
+  // Restore today's covering groups (and their session) when the scanner page mounts again
+  useEffect(() => {
+    const dismissed = loadDismissedGroupIds();
+    const stored = loadCoveringGroups().filter((g) => !dismissed.includes(g.groupId));
+    const ready = stored.filter((g) => Boolean(data.groupData[g.groupId]));
+    pendingCoveringRef.current = stored.filter((g) => !data.groupData[g.groupId]);
+    restoreCoveringGroups(ready);
+    setCoveringHydrated(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Late restore: once pending covering groups appear in the loaded data, show them
+  useEffect(() => {
+    if (pendingCoveringRef.current.length === 0) return;
+    const ready = pendingCoveringRef.current.filter((g) => Boolean(data.groupData[g.groupId]));
+    if (ready.length === 0) return;
+    pendingCoveringRef.current = pendingCoveringRef.current.filter((g) => !data.groupData[g.groupId]);
+    restoreCoveringGroups(ready);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data.groupData]);
+
+  // Persist covering groups (with their selected session) whenever they change
+  useEffect(() => {
+    if (!coveringHydrated) return;
+    const previous = loadCoveringGroups();
+    const toSave: StoredCoveringGroup[] = coveringGroupIds.map((gid) => {
+      const live = activeGroups.find((g) => g.groupId === gid);
+      const prevStored = previous.find((g) => g.groupId === gid);
+      return { groupId: gid, sessionIndex: live?.sessionIndex ?? prevStored?.sessionIndex ?? 0 };
+    });
+    // Keep not-yet-restored entries so they are not lost
+    pendingCoveringRef.current.forEach((p) => {
+      if (!toSave.some((g) => g.groupId === p.groupId)) toSave.push(p);
+    });
+    saveCoveringGroups(toSave);
+  }, [coveringGroupIds, activeGroups, coveringHydrated]);
   const [showAddCoverGroupModal, setShowAddCoverGroupModal] = useState(false);
   const [newCoverGroupId, setNewCoverGroupId] = useState<string>('');
   const [newCoverGroupSessionIdx, setNewCoverGroupSessionIdx] = useState<number>(0);
@@ -744,6 +832,9 @@ export default function BarcodeScannerModal({ initialGroupId, onClose, isScreen 
 
   // Periodic re-check of active schedule every 20 seconds
   useEffect(() => {
+    // Wait until today's covering groups are restored, otherwise the first auto-detect pass
+    // would drop them from the screen before they are known as covering groups.
+    if (!coveringHydrated) return;
     const checkSchedule = () => {
       const res = detectCurrentActiveGroupAndSession(data.groupData, data.groups, new Date());
       setCurrentDetection(res);
@@ -785,7 +876,7 @@ export default function BarcodeScannerModal({ initialGroupId, onClose, isScreen 
     checkSchedule();
     const timer = setInterval(checkSchedule, 20000);
     return () => clearInterval(timer);
-  }, [data.groupData, data.groups, autoDetectSchedule, coveringGroupIds, dismissedGroupIds]);
+  }, [data.groupData, data.groups, autoDetectSchedule, coveringGroupIds, dismissedGroupIds, coveringHydrated]);
 
   // Scanner Barcode Input State
   const [barcodeInput, setBarcodeInput] = useState('');
