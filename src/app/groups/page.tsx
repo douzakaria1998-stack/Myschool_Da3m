@@ -1034,6 +1034,11 @@ export default function GroupsPage() {
                 >
                   <div style={{ fontSize: '0.75rem', color: 'var(--md-sys-color-on-surface-variant)' }}>التلاميذ</div>
                   <div style={{ fontSize: '1rem', fontWeight: 800 }}>{stats.studentCount}</div>
+                  {stats.dormantCount > 0 && (
+                    <div style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--md-sys-color-outline)' }}>
+                      +{stats.dormantCount} لم يبدؤوا
+                    </div>
+                  )}
                 </div>
 
                 <div

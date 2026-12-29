@@ -728,15 +728,27 @@ const autoRenewEndedGroups = (centerData: CenterData): { updated: CenterData; ch
   const sortedSeriesEntries = Array.from(bySeries.entries()).sort((a, b) => a[0].localeCompare(b[0]));
 
   for (const [seriesPrefix, seriesGroups] of sortedSeriesEntries) {
-    // Find the latest group in this series by start date
+    // If ANY group in this series is still active (not ended), never auto-spawn another one.
+    const hasActiveInSeries = seriesGroups.some((g) => {
+      const sh = workingGroupData[g.id];
+      return sh && !isGroupEnded(sh, g, centerData.pricingTiers);
+    });
+    if (hasActiveInSeries) continue;
+
+    // Find the latest group in this series: sort by formatted start date, with numeric group ID tiebreaker
+    // (groups missing a start date are treated as newest if their ID is higher, not sorted before dated groups).
     const sorted = [...seriesGroups].sort((a, b) => {
-      const da = (workingGroupData[a.id]?.sessionDates?.[0] || a.sessionDates?.[0] || '').trim();
-      const db = (workingGroupData[b.id]?.sessionDates?.[0] || b.sessionDates?.[0] || '').trim();
-      return da.localeCompare(db);
+      const da = formatToYYYYMMDD(workingGroupData[a.id]?.sessionDates?.[0] || a.sessionDates?.[0] || '');
+      const db = formatToYYYYMMDD(workingGroupData[b.id]?.sessionDates?.[0] || b.sessionDates?.[0] || '');
+      if (da && db && da !== db) return da.localeCompare(db);
+      return a.id.localeCompare(b.id, undefined, { numeric: true, sensitivity: 'base' });
     });
     const tailMeta = sorted[sorted.length - 1];
     const tailSheet = workingGroupData[tailMeta.id];
     if (!tailSheet) continue;
+
+    // Never renew a group that already spawned a next cycle
+    if (tailMeta.renewedToGroupId || tailSheet.renewedToGroupId) continue;
 
     // Respect group autoRenew setting (if disabled, never auto-create new ID)
     if (tailMeta.autoRenew === false || tailSheet.autoRenew === false) continue;
@@ -856,7 +868,11 @@ const autoRenewEndedGroups = (centerData: CenterData): { updated: CenterData; ch
       students: newStudents
     };
 
-    workingGroups = [...workingGroups, newMeta];
+    workingGroups = [
+      ...workingGroups.map((g) => (g.id === tailMeta.id ? { ...g, renewedToGroupId: newId } : g)),
+      newMeta
+    ];
+    workingGroupData[tailMeta.id] = { ...tailSheet, renewedToGroupId: newId };
     workingGroupData[newId] = newSheet;
     renewedIds.add(newId.trim().toUpperCase());
     changed = true;
@@ -4281,7 +4297,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     );
 
     const updatedGroupsList = data.groups.map((g) =>
-      g.id === sourceGroupId && !g.ggid ? { ...g, ggid: sourceGgid } : g
+      g.id === sourceGroupId
+        ? { ...g, ggid: g.ggid || sourceGgid, renewedToGroupId: cleanNewId }
+        : g
     );
 
     const updatedData: CenterData = {
@@ -4290,7 +4308,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       groups: [...updatedGroupsList, newGroupMeta],
       groupData: {
         ...data.groupData,
-        [sourceGroupId]: sourceGroup.ggid ? sourceGroup : { ...sourceGroup, ggid: sourceGgid },
+        [sourceGroupId]: { ...sourceGroup, ggid: sourceGroup.ggid || sourceGgid, renewedToGroupId: cleanNewId },
         [cleanNewId]: newGroupSheet
       }
     };
