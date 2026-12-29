@@ -1623,6 +1623,8 @@ export default function BarcodeScannerModal({ initialGroupId, onClose, isScreen 
         ? 0
         : student.discount === '0.8'
         ? Math.round(basePrice * 0.8)
+        : student.discount === 'custom' && typeof student.customDiscountFee === 'number' && !isNaN(student.customDiscountFee)
+        ? Math.max(0, student.customDiscountFee)
         : basePrice;
     const perSessionPrice = Math.round(expectedCycleFee / cycleSessions);
 
@@ -1632,18 +1634,31 @@ export default function BarcodeScannerModal({ initialGroupId, onClose, isScreen 
         return sum + (isNaN(val) ? 0 : val);
       }, 0) || student.totalReceived || 0;
 
-    const effectiveDebt = Math.max(0, expectedCycleFee - totalPaid);
+    // Simulate post-scan attendance so we evaluate the student's actual debt AFTER this scan
+    // (avoids trusting a stale pre-scan student.debt === 0 when this scan adds a billable session).
+    const simulatedAttendance = [...(student.attendance || [])];
+    while (simulatedAttendance.length < cycleSessions) simulatedAttendance.push('');
+    simulatedAttendance[sessionIdx] = 'P';
+
+    const postScanFinances = calcStudentFinancesPure(
+      { ...student, attendance: simulatedAttendance },
+      targetType,
+      data.pricingTiers,
+      targetGroup ? { ...targetGroup, groupId } : targetMeta ? { ...targetMeta, groupId } : { groupId }
+    );
+
+    const effectiveDebt = postScanFinances.debt > 0 ? postScanFinances.debt : 0;
 
     let isPaid = false;
     if (student.discount === '0') {
       isPaid = true;
-    } else if (student.debt > 0) {
+    } else if (effectiveDebt > 0) {
       isPaid = false;
     } else if (totalPaid <= 0 && expectedCycleFee > 0) {
       isPaid = false;
     } else if (totalPaid >= expectedCycleFee && expectedCycleFee > 0) {
       isPaid = true;
-    } else if (student.fee > 0 && student.debt <= 0 && totalPaid > 0) {
+    } else if (postScanFinances.fee > 0 && effectiveDebt <= 0 && totalPaid > 0) {
       isPaid = true;
     } else if (Number(student.payments?.[sessionIdx]) > 0) {
       isPaid = true;

@@ -927,26 +927,32 @@ export function isGroupEnded(
 
   if (totalSessions <= 0) return false;
 
-  // 2. Check if the group attendance has reached the final cycle session
-  const students = (groupSheet?.students || []).filter((s) => !isSummaryRow(s, groupSheet?.groupId || groupMeta?.id));
-  if (students.length > 0) {
-    const currentSession = getGroupCurrentSession(students, totalSessions);
-    if (currentSession >= totalSessions) {
-      return true;
-    }
-  }
-
-  // 3. Check if all scheduled dates for the cycle have already passed
+  // 2. Check if all scheduled dates for the cycle have already passed
   const dates = groupSheet?.sessionDates || groupMeta?.sessionDates;
+  let hasValidLastDate = false;
   if (dates && dates.length >= totalSessions) {
     const lastDateStr = dates[totalSessions - 1];
     if (lastDateStr) {
       const formatted = formatToYYYYMMDD(lastDateStr);
       if (formatted && /^\d{4}\/\d{2}\/\d{2}$/.test(formatted)) {
+        hasValidLastDate = true;
         const todayStr = formatToYYYYMMDD(new Date());
         if (todayStr > formatted) {
           return true;
         }
+      }
+    }
+  }
+
+  // 3. Fallback when no valid final session date exists: check if attendance reached the final session.
+  // When a valid final session date exists and is today or in the future, keep the group active
+  // so scanning the first student on the final day does not prematurely mark the group as ended.
+  if (!hasValidLastDate) {
+    const students = (groupSheet?.students || []).filter((s) => !isSummaryRow(s, groupSheet?.groupId || groupMeta?.id));
+    if (students.length > 0) {
+      const currentSession = getGroupCurrentSession(students, totalSessions);
+      if (currentSession >= totalSessions) {
+        return true;
       }
     }
   }
