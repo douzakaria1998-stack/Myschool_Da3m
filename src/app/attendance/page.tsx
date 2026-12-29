@@ -151,22 +151,31 @@ export default function AttendancePage() {
 
   // Synchronize URL search params and selectedGroup so browser refresh preserves the exact group sheet
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const params = new URLSearchParams(window.location.search);
-      const qGroup = params.get('group') || params.get('groupId');
-      if (qGroup && qGroup.trim()) {
-        const cleanQ = qGroup.trim().toUpperCase();
-        if (cleanQ !== selectedGroup && data.groupData[cleanQ]) {
-          setSelectedGroup(cleanQ);
-          return;
-        }
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const qGroup = params.get('group') || params.get('groupId');
+    if (qGroup && qGroup.trim()) {
+      const cleanQ = qGroup.trim().toUpperCase();
+      // Only sync selectedGroup once the group exists in data.groupData; never overwrite
+      // the URL's ?group= param with the default fallback (BAC03) while data is still loading.
+      if (cleanQ !== selectedGroup && data.groupData[cleanQ]) {
+        setSelectedGroup(cleanQ);
       }
-      if (selectedGroup) {
-        const url = new URL(window.location.href);
-        if (url.searchParams.get('group') !== selectedGroup) {
-          url.searchParams.set('group', selectedGroup);
-          window.history.replaceState({}, '', url.toString());
-        }
+      return;
+    }
+
+    // No ?group= in URL yet: wait for saved selection in localStorage before defaulting
+    const saved = localStorage.getItem('da3m_selected_group_v1')?.trim().toUpperCase();
+    const target = saved && data.groupData[saved] ? saved : selectedGroup;
+    if (target && target !== selectedGroup) {
+      setSelectedGroup(target);
+      return;
+    }
+    if (target) {
+      const url = new URL(window.location.href);
+      if (url.searchParams.get('group') !== target) {
+        url.searchParams.set('group', target);
+        window.history.replaceState({}, '', url.toString());
       }
     }
   }, [selectedGroup, setSelectedGroup, data.groupData]);
